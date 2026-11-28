@@ -1,17 +1,17 @@
 <!--
 title: 和 Linear MCP 的差異
-crumb: 參考
+crumb: 附錄
 intro: 常用工具的名稱與參數照 Linear MCP，原本寫給 Linear 的 agent 指令多半換個工具前綴就能用。這頁列出不一樣的地方。
 -->
     <h2 id="switch">從 Linear 換過來</h2>
-    <p>工具前綴換掉就好，例如 Claude Code 裡 <code>mcp__linear__list_issues</code> → <code>mcp__nextline__list_issues</code>。下表的參數 Nextline 不支援時，多半是<strong>直接忽略</strong>、不會報錯，所以 agent 不會因此壞掉，但也不會有效果。</p>
+    <p>先換工具前綴，例如 Claude Code 裡 <code>mcp__linear__list_issues</code> → <code>mcp__nextline__list_issues</code>。再依下表檢查原本的指令使用哪些參數。保留的工具與參數見<a href="linear-compat.html">Linear 相容與匯入附錄</a>。</p>
     <div class="note warn">Nextline 沒有指派、標籤、優先度、估點、父子票、文件，也不能刪除。依賴這些欄位的流程要改寫。</div>
 
     <h2 id="table">差異表</h2>
     <div class="table-wrap"><table class="ref wrap-first">
       <thead><tr><th>項目</th><th>Linear MCP</th><th>Nextline MCP</th></tr></thead>
       <tbody>
-        <tr><td>票號</td><td>依 team 前綴</td><td>新票 <code>NX-&lt;n&gt;</code>；搬來的票用舊編號也查得到，回傳的 <code>id</code> 是 <code>NX-&lt;n&gt;</code>、舊編號在 <code>legacyIdentifier</code></td></tr>
+        <tr><td>票號</td><td>依 team 前綴</td><td>新票 <code>NX-&lt;n&gt;</code>；匯入的票用舊編號也查得到，回傳的 <code>id</code> 是 <code>NX-&lt;n&gt;</code>、舊編號在 <code>legacyIdentifier</code></td></tr>
         <tr><td><code>team</code>、<code>teamId</code></td><td>開票必填；<code>list_cycles</code> 必填 <code>teamId</code></td><td>只有一個 team：可以照舊帶，會忽略</td></tr>
         <tr><td>狀態</td><td>每個 team 自訂</td><td>固定六種；In Review（待驗收）的 type 是 <code>started</code></td></tr>
         <tr><td><code>list_issues</code> 的 <code>state</code></td><td>一次一種</td><td>可逗號分隔一次查多種；<code>started</code> 展開成 In Progress、In Review</td></tr>

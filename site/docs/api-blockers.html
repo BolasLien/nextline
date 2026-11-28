@@ -15,7 +15,7 @@ intro: 標記「這張票要等那張做完」。關係記在被擋住的票上�
     <h2 id="list">列出</h2>
     <div class="endpoint">
       <div class="ep-head"><span class="method m-get">GET</span><span class="path">/api/issues/:ref/blockers</span>
-        <span class="ep-desc">回 <code>{ "blocked_by": [...], "blocks": [...] }</code>，每一項有 <code>identifier</code>、<code>number</code>、<code>legacy_identifier</code>、<code>title</code>、<code>status</code>。<a href="api-issues.html#get">讀一張票</a>也會帶這兩個欄位。</span></div>
+        <span class="ep-desc">回 <code>{ "blocked_by": [...], "blocks": [...] }</code>，每一項有 <code>identifier</code>、<code>number</code>、<code>title</code>、<code>status</code>（匯入的舊編號見<a href="linear-compat.html#legacy">附錄</a>）。<a href="api-issues.html#get">讀一張票</a>也會帶這兩個欄位。</span></div>
     </div>
 
     <h2 id="add">加 blocked by</h2>

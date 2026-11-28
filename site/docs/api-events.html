@@ -13,7 +13,7 @@ intro: 票的每個欄位改了什麼、誰改的都有紀錄。任何一筆都�
 
     <h2 id="what">哪些修改會記</h2>
     <ul>
-      <li>記：標題、描述、狀態、Project、Sprint、到期日、blocked by、封存。一個請求改了幾個欄位就寫幾筆，跟修改一起成功或一起失敗。</li>
+      <li>記：標題、描述、狀態、Project、到期日、blocked by、封存。一個請求改了幾個欄位就寫幾筆，跟修改一起成功或一起失敗。</li>
       <li>不記：開票本身（起始值看票的 <code>created_at</code>）、只調整看板位置、值沒有真的變的欄位、comment。</li>
     </ul>
 
@@ -26,8 +26,8 @@ intro: 票的每個欄位改了什麼、誰改的都有紀錄。任何一筆都�
           <h4>每一筆</h4>
           <div class="param"><code>id</code><span class="type">number</span><p>第幾筆。</p></div>
           <div class="param"><code>issue_number</code><span class="type">number</span></div>
-          <div class="param"><code>field</code><span class="type">string</span><p><code>title</code>、<code>description</code>、<code>status</code>、<code>project</code>、<code>sprint</code>、<code>due_date</code>、<code>blocked_by</code>、<code>archived</code>。</p></div>
-          <div class="param"><code>from_value</code>、<code>to_value</code><span class="type">string | null</span><p>舊值、新值，都是文字。<code>project</code>、<code>sprint</code> 是 id；<code>blocked_by</code> 是擋住這張票的票號數字（加入是 <code>null</code> → <code>"3"</code>，移除反過來）；<code>archived</code> 是封存時間。</p></div>
+          <div class="param"><code>field</code><span class="type">string</span><p><code>title</code>、<code>description</code>、<code>status</code>、<code>project</code>、<code>due_date</code>、<code>blocked_by</code>、<code>archived</code>（相容類型見<a href="linear-compat.html#sprint">附錄</a>）。</p></div>
+          <div class="param"><code>from_value</code>、<code>to_value</code><span class="type">string | null</span><p>舊值、新值，都是文字。<code>project</code> 是 id；<code>blocked_by</code> 是擋住這張票的票號數字（加入是 <code>null</code> → <code>"3"</code>，移除反過來）；<code>archived</code> 是封存時間。</p></div>
           <div class="param"><code>actor</code><span class="type">string</span><p>誰改的。</p></div>
           <div class="param"><code>revert_of_event_id</code><span class="type">number | null</span><p>這筆是「還原了第 N 筆」時的 N。</p></div>
           <div class="param"><code>reverted_by_event_id</code><span class="type">number | null</span><p>這筆已經被還原時，是還原它的那一筆。</p></div>

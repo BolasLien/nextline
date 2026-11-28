@@ -44,11 +44,9 @@ export const NAV = [
           { slug: 'api-projects', title: 'Project' },
           { slug: 'api-events', title: '變更紀錄與還原' },
           { slug: 'api-blockers', title: 'blocked by' },
-          { slug: 'api-sprints', title: 'Sprint' },
         ],
       },
       { slug: 'mcp', title: 'MCP 工具' },
-      { slug: 'mcp-linear', title: '和 Linear MCP 的差異' },
     ],
   },
   {
@@ -56,6 +54,15 @@ export const NAV = [
     pages: [
       { slug: 'single-user', title: '為什麼只給一個人用' },
       { slug: 'architecture', title: '一份核心、兩種跑法' },
+    ],
+  },
+  {
+    // 從 Linear 換過來、匯入舊資料才用得到的欄位與工具；主要的 API／MCP 頁不列，收在這裡。
+    title: '附錄',
+    pages: [
+      { slug: 'linear-compat', title: 'Linear 相容與匯入' },
+      { slug: 'api-sprints', title: 'Sprint' },
+      { slug: 'mcp-linear', title: '和 Linear MCP 的差異' },
     ],
   },
 ];

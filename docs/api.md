@@ -1,17 +1,17 @@
 # Nextline API（`/api/*`）
 
-網頁、MCP 和搬家腳本都透過這套 API 讀寫資料。
+網頁與 MCP 共用這套 API 讀寫資料。
 
 - 每個請求都要帶 `Authorization: Bearer <token>`，Worker 比對 secret `API_TOKEN`（見 `docs/auth.md`）。沒帶、帶錯或 Worker 沒設 `API_TOKEN`，一律回 `401`。
 - 網頁（`app/` 的 React App）打 `/app-api/*`：底下的路徑、參數、回應跟本頁完全相同，只是改驗 Cloudflare Access 的登入（不收 token），寫入要同源（見 `docs/auth.md`「瀏覽器怎麼呼叫 API」）。前端的 client 在 `app/src/api/client.ts`。
-- 請求與回應都是 JSON。錯誤格式：`{ "error": "說明" }`；`409` 會多帶已存在資料的 `id`（票是 `number`、`identifier`），方便搬家腳本重跑時接續。
-- 帶了不認得的欄位回 `400`、不改資料（NX-248），多帶 `unknown_fields`、`allowed_fields`；MCP 習慣的名稱（`state`、`dueDate`、`project`、`cycle`）會提示對應的 REST 欄位（`status`、`due_date`、`project_id`、`sprint_id`）。REST 用 snake_case，MCP 照 Linear MCP 用 camelCase 且忽略不認得的參數。例外：Project 的 `status`／`state` 照 NX-165 忽略（見下方 Project）。
+- 請求與回應都是 JSON。錯誤格式：`{ "error": "說明" }`。重複新增資料回 `409`，並附上既有資料的識別資訊。
+- 帶了不認得的欄位回 `400`、不改資料（NX-248），多帶 `unknown_fields`、`allowed_fields`；MCP 習慣的名稱（`state`、`dueDate`、`project`）會提示對應的 REST 欄位（`status`、`due_date`、`project_id`）。REST 用 snake_case，MCP 照 Linear MCP 用 camelCase 且忽略不認得的參數。相容規則見[Linear 相容與匯入附錄](#linear-compat)。
 - 時間是 ISO 8601（例如 `2026-11-02T08:29:53.024Z`），存進去前一律轉成 UTC 的 `toISOString()` 格式；日期（`due_date`）是 `YYYY-MM-DD`。
 - Node 自架：依 [README](../README.md) 初始化與產生 token，API 網址為 `http://127.0.0.1:3000/api/*`；網頁的 `/app-api/*` 改驗本機 session，API 契約相同。Cloudflare 本機測試：`.dev.vars` 放一行 `API_TOKEN=<自己定的值>`，`npm run dev:cloudflare` 後用 `curl -H "Authorization: Bearer <值>" localhost:8787/api/issues`。
 
 ## 票的參照 `:ref`
 
-`NX-12`、`12` 都是 NX 編號；其他「字母-數字」（例如 `ABC-150`）當成搬過來的舊編號查。不分大小寫。
+`NX-12`、`12` 都是 NX 編號，不分大小寫。匯入的票也可以用舊編號查，見[Linear 相容與匯入附錄](#linear-compat)。
 
 ## 票
 
@@ -33,7 +33,6 @@
 | `status` | 上面六種；可重複（`status=Todo&status=Done`）或逗號分隔 |
 | `sort` | `updated`（預設，`updated_at` 新到舊）或 `position`（看板順序：先依狀態欄，欄內 `position` 小的在上） |
 | `project` | Project id；`none` 代表沒有 Project |
-| `sprint` | Sprint id；`none` 代表沒有 Sprint |
 | `updated_since` | `updated_at >=` 這個時間 |
 | `updated_before` | `updated_at <` 這個時間 |
 | `archived` | 封存（NX-160）：沒帶（或 `exclude`）不含已封存的票；`include` 都要；`only` 只要已封存的 |
@@ -41,7 +40,7 @@
 
 回應：`{ "issues": [...], "limit": 50, "offset": 0, "has_more": false }`。
 
-票的欄位：`number`、`identifier`（`NX-<n>`）、`legacy_identifier`、`title`、`description`、`status`、`position`、`project_id`、`sprint_id`、`due_date`、`created_at`、`updated_at`、`completed_at`、`canceled_at`、`archived_at`、`next_step`。
+票的欄位：`number`、`identifier`（`NX-<n>`）、`title`、`description`、`status`、`position`、`project_id`、`due_date`、`created_at`、`updated_at`、`completed_at`、`canceled_at`、`archived_at`、`next_step`。相容欄位見[Linear 相容與匯入附錄](#linear-compat)。
 
 - `archived_at`：封存時間，沒封存是 `null`（NX-160）。單張票（`GET /api/issues/:ref`）不管有沒有封存都查得到。
 
@@ -55,13 +54,11 @@
 | `title` | 是 | |
 | `description` | | Markdown，預設空字串 |
 | `status` | | 預設 `Backlog` |
-| `project_id`、`sprint_id` | | 不存在回 `400` |
+| `project_id` | | 不存在回 `400` |
 | `due_date` | | `YYYY-MM-DD` |
 | `position`、`before`、`after` | | 看板位置，見下面「看板排序」；沒帶就放在那一欄最上面 |
-| `legacy_identifier` | | 搬家用，例如 `ABC-150`；已存在回 `409` |
-| `created_at`、`updated_at`、`completed_at`、`canceled_at` | | 搬家用，保留 Linear 的時間；沒帶就用現在（`Done`／`Canceled` 會自動填完成／取消時間） |
 
-`PATCH` 內容：`title`、`description`、`status`、`project_id`（`null` 移出）、`sprint_id`（`null` 移出）、`due_date`（`null` 清掉）、`archived`（`true` 封存、`false` 取消封存）、`position`／`before`／`after`（看板位置），以及 `actor`（誰改的，寫進變更紀錄，預設 `api`）。
+`PATCH` 內容：`title`、`description`、`status`、`project_id`（`null` 移出）、`due_date`（`null` 清掉）、`archived`（`true` 封存、`false` 取消封存）、`position`／`before`／`after`（看板位置），以及 `actor`（誰改的，寫進變更紀錄，預設 `api`）。新增或修改時可用的相容欄位見[Linear 相容與匯入附錄](#linear-compat)。
 
 - 每個值真的有變的欄位各寫一筆 `issue_events`；與修改同一個 batch，不會只改一半。
 - 改成 `Done` 填 `completed_at`、改成 `Canceled` 填 `canceled_at`，改成其他狀態就清掉。
@@ -98,12 +95,14 @@
 | 欄位 | 說明 |
 | --- | --- |
 | `id` | 第幾筆 |
-| `field` | `title`、`description`、`status`、`project`、`sprint`、`due_date`、`blocked_by`、`archived` |
-| `from_value`、`to_value` | 舊值、新值，都是文字，`null` 代表空。`status` 是狀態名；`project`、`sprint` 是 id；`blocked_by` 是擋住這張票的票號數字（加入 `null` → `"3"`，移除 `"3"` → `null`）；`archived` 是封存時間（封存 `null` → 時間，取消封存 時間 → `null`） |
+| `field` | `title`、`description`、`status`、`project`、`due_date`、`blocked_by`、`archived` |
+| `from_value`、`to_value` | 舊值、新值，都是文字，`null` 代表空。`status` 是狀態名；`project` 是 id；`blocked_by` 是擋住這張票的票號數字（加入 `null` → `"3"`，移除 `"3"` → `null`）；`archived` 是封存時間（封存 `null` → 時間，取消封存 時間 → `null`） |
 | `actor` | 誰改的 |
 | `revert_of_event_id` | 這筆是「還原了第 N 筆」時的 N，平常是 `null` |
 | `reverted_by_event_id` | 這筆已經被還原時，是還原它的那一筆；沒還原是 `null` |
 | `created_at` | |
+
+相容用的變更類型見[Linear 相容與匯入附錄](#linear-compat)。
 
 `POST /api/issues/:ref/events/:id/revert`：把第 `:id` 筆的欄位改回 `from_value`，寫一筆 `revert_of_event_id = :id` 的新紀錄，並把第 `:id` 筆標成已還原（同一個 batch）。內容可以不帶，或帶 `{ "actor": "Bolas" }`（預設 `api`）。
 
@@ -127,7 +126,7 @@
 
 ## workspace
 
-所有主要資料表（`issues`、`comments`、`issue_events`、`issue_blockers`、`projects`、`sprints`）都有 `workspace_id`，目前固定是 `1`（`workspaces` 表只有一筆）。API 還不收也不回這個欄位，行為跟以前一樣。
+所有主要資料表（`issues`、`comments`、`issue_events`、`issue_blockers`、`projects`）都有 `workspace_id`，目前固定是 `1`（`workspaces` 表只有一筆）。API 還不收也不回這個欄位，行為跟以前一樣。
 
 ## 人（owner）
 
@@ -138,7 +137,7 @@
 | 方法與路徑 | 說明 |
 | --- | --- |
 | `GET /api/issues/:ref/comments` | 依 `created_at` 舊到新 |
-| `POST /api/issues/:ref/comments` | 內容 `author`（必填，誰寫的）、`body`（必填）、`linear_id`、`created_at`、`updated_at`（後三個搬家用）；`linear_id` 重複回 `409`。票在 `In Review` 而 `author` 是人（`GET /api/owner` 的名字，預設 `你`）時，票同時移到 `In Progress`，寫一筆 `status` 變更紀錄（`actor` 是那個名字，可還原）；agent 的 `author`（`阿澈`、`<repo> agent`、`mcp`、`api` 等）、帶 `linear_id` 的搬家資料、其他狀態的票都不動狀態（NX-221）。回傳仍是 comment |
+| `POST /api/issues/:ref/comments` | 內容 `author`（必填，誰寫的）、`body`（必填）。匯入用欄位見[Linear 相容與匯入附錄](#linear-compat)。票在 `In Review` 而 `author` 是人（`GET /api/owner` 的名字，預設 `你`）時，票同時移到 `In Progress`，寫一筆 `status` 變更紀錄（`actor` 是那個名字，可還原）；agent 的 `author`（`阿澈`、`<repo> agent`、`mcp`、`api` 等）、其他狀態的票都不動狀態（NX-221）。回傳仍是 comment |
 | `GET /api/comments?created_since=<ISO>` | 跨所有票列出這個時間（含）之後新增的 comment（NX-206），不論票的狀態，Done、Canceled、已封存的票都列。`created_since` 必填；`created_before`（不含）選填；`limit`（預設 50，最多 200）、`offset` 分頁。依 `created_at` 舊到新（同時間照 `id`）。回 `{ "comments": [...], "limit", "offset", "has_more" }`，每則是 comment 的欄位再加 `identifier`（票號 `NX-<n>`）。看的是新增時間：修改 comment 不會讓它出現在這裡 |
 | `GET /api/comments/:id` | 單則 |
 | `PATCH /api/comments/:id` | 內容 `body` |
@@ -147,27 +146,60 @@
 
 | 方法與路徑 | 說明 |
 | --- | --- |
-| `GET /api/projects` | 釘選的在最上面（彼此照 `pinned_at` 新到舊），其餘照 `last_activity_at` 新到舊，同時間照名稱。Project 沒有狀態（NX-165），以前的 `?status=` 篩選拿掉，帶了也回全部 |
-| `POST /api/projects` | 內容 `name`（必填、不可重複）、`description`、`linear_id`、`created_at`、`updated_at`。帶 `status` 會忽略（見下方） |
+| `GET /api/projects` | 釘選的在最上面（彼此照 `pinned_at` 新到舊），其餘照 `last_activity_at` 新到舊，同時間照名稱 |
+| `POST /api/projects` | 內容 `name`（必填、不可重複）、`description`。匯入用欄位見[Linear 相容與匯入附錄](#linear-compat) |
 | `GET /api/projects/:id` | 單一 Project（含長篇 `description`） |
 | `PATCH /api/projects/:id` | 內容 `name`、`description`、`pinned`（`true` 釘選、`false` 取消；已經是這個狀態就不動，也不改 `updated_at`） |
 | `POST /api/projects/:id/merge` | 把 `:id`（來源 Project）合併進目標 Project。內容：`target_project_id`（必填正整數）、`append_description`（選填布林，預設 `true`）。同一個 batch／transaction 內把來源底下全部票（含已封存）改指向目標（不改票的 `updated_at`、不寫新 `issue_events`）、把既有 `issue_events` 的 `project` 紀錄改指向目標、若 `append_description` 為 `true` 且來源說明非空則附標題附加到目標說明，最後刪除來源 Project。合併自己或參數不合法回 `400`，找不到來源或目標回 `404`。回傳 `{ "target": 目標 Project, "merged_project_id", "merged_project_name", "moved_issues", "description_appended" }` |
 
-Project 的欄位：`id`、`name`、`description`、`linear_id`、`created_at`、`updated_at`、`pinned_at`（釘選時間，`null`＝沒釘選）、`last_activity_at`（NX-162：Project 的 `updated_at`、底下任一張票（含已封存）的 `updated_at`、底下任一張票最新 comment 的 `created_at`，取最新的一個；查詢時即時算，不能寫入）。
+Project 的欄位：`id`、`name`、`description`、`created_at`、`updated_at`、`pinned_at`（釘選時間，`null`＝沒釘選）、`last_activity_at`（NX-162：Project 的 `updated_at`、底下任一張票（含已封存）的 `updated_at`、底下任一張票最新 comment 的 `created_at`，取最新的一個；查詢時即時算，不能寫入）。匯入用欄位見[Linear 相容與匯入附錄](#linear-compat)。
 
-Project 沒有狀態（NX-165，2026-11-04 Bolas）：回傳沒有 `status`；`POST`／`PATCH` 帶 `status`（或 `state`）一律忽略、照常成功，不回 400（其他不認得的欄位照樣回 400）。理由：舊的 agent、Skill 或照 Linear 習慣帶 status 的呼叫不會因此壞掉，而 status 已經沒有任何作用，丟掉不會讓資料錯。網頁側欄不看票的狀態：全部 Project 照這裡的順序（釘選的在前，其餘照 `last_activity_at`）取前 7 個（手機「更多」相同），其餘都在 `/projects` 找得到。
+Project 沒有狀態。舊的篩選與寫入參數見[Linear 相容與匯入附錄](#linear-compat)。網頁側欄照這裡的順序取前 7 個（手機「更多」相同），其餘在網頁的 `/projects` 找得到。
 
-## Sprint
+## 不做
 
-網頁不顯示 Sprint（2026-11-04 Bolas：產品不放 Sprint，NX-160）；API、MCP 與資料庫照舊保留，給阿澈的 Sprint 會議用。
+刪除票、單純刪除 Project（整併請用 `POST /api/projects/:id/merge`）、刪除 comment（不要的票改成 `Canceled` 或封存）。
+
+<a id="linear-compat"></a>
+
+## 附錄：Linear 相容與匯入
+
+這裡記錄舊資料匯入欄位、Sprint 與相容參數。MCP 的對應規格見 [MCP 附錄](mcp.md#linear-compat)。
+
+### 舊編號 `legacy_identifier`
+
+- 票的欄位，沒有是 `null`；`blocked_by`／`blocks` 每一項也帶。
+- `:ref` 收舊編號：`NX-12`、`12` 以外的「字母-數字」（例如 `ABC-150`）當舊編號查，不分大小寫。
+- 只能在 `POST /api/issues` 開票時帶；不能是 NX 編號（`400`），已存在回 `409`，帶既有票的 `number`、`identifier`，方便匯入腳本重跑時接續。
+
+### 匯入用欄位
+
+| 新增 | 多帶的欄位 | 規則 |
+| --- | --- | --- |
+| `POST /api/issues` | `legacy_identifier`、`created_at`、`updated_at`、`completed_at`、`canceled_at` | 保留舊系統的時間。開成 `Done`／`Canceled` 時，對應的完成／取消時間缺省或為 `null` 就用 `updated_at` |
+| `POST /api/issues/:ref/comments` | `linear_id`、`created_at`、`updated_at` | `linear_id` 重複回 `409`（帶既有 `id`）；帶 `linear_id` 的 comment 不觸發「交回 In Progress」 |
+| `POST /api/projects` | `linear_id`、`created_at`、`updated_at` | `linear_id` 重複回 `409`（帶既有 `id`） |
+| `POST /api/sprints` | `linear_id`、`created_at` | `linear_id` 重複回 `409`（帶既有 `id`） |
+
+省略 `created_at` 時用目前時間，省略 `updated_at` 時用 `created_at`。REST 的 comment、Project、Sprint 回傳都有 `linear_id`，沒有是 `null`。
+
+### Project 舊參數
+
+- `GET /api/projects` 的 `status` 查詢參數會忽略，仍列出全部。
+- `POST /api/projects` 或 `PATCH /api/projects/:id` 會忽略 `status`、`state`。其他不認得的欄位仍回 `400`。
+
+### Sprint
+
+Sprint 可透過 REST API 或 MCP 操作，網頁不顯示 Sprint。
+
+- 票的 `sprint_id`（沒有是 `null`）；列表 `?sprint=<id>`，`none` 代表沒有 Sprint；`POST`／`PATCH` 帶 `sprint_id`（不存在回 `400`，`PATCH` 帶 `null` 移出）。MCP 對應的是 `cycle`，REST 帶 `cycle` 回 `400` 並提示 `sprint_id`。
+- 變更紀錄 `field = sprint`，值是 Sprint id，可還原。
 
 | 方法與路徑 | 說明 |
 | --- | --- |
 | `GET /api/sprints` | 依 `number` 新到舊 |
-| `POST /api/sprints` | 內容 `number`（必填、不可重複）、`starts_at`、`ends_at`（必填，結束要晚於開始）、`name`、`linear_id`、`created_at` |
+| `POST /api/sprints` | 內容 `number`（必填、不可重複，重複回 `409`）、`starts_at`、`ends_at`（必填，結束要晚於開始）、`name`、`linear_id`、`created_at` |
 | `GET /api/sprints/:id` | 單一 Sprint |
 | `PATCH /api/sprints/:id` | 內容 `name`、`starts_at`、`ends_at` |
 
-## 不做
-
-刪除票、單純刪除 Project（整併請用 `POST /api/projects/:id/merge`）、刪除 Sprint、刪除 comment（不要的票改成 `Canceled` 或封存）。
+Sprint 的欄位：`id`、`number`、`name`、`starts_at`、`ends_at`、`linear_id`、`created_at`。修改時可帶 `name: null` 清空名稱。Sprint 無刪除端點。

@@ -1,0 +1,60 @@
+<!--
+title: Linear 相容與匯入
+crumb: 附錄
+intro: 舊資料匯入欄位、Sprint，以及從 Linear MCP 換過來時可沿用的參數。
+-->
+    <div class="note">日常操作見 <a href="api.html">REST API</a> 與 <a href="mcp.html">MCP 工具</a>。</div>
+
+    <h2 id="legacy">舊編號 <code>legacy_identifier</code></h2>
+    <p>匯入的票可以保留舊系統的編號（格式像 <code>ABC-150</code>），之後用舊編號也查得到。</p>
+    <ul>
+      <li>票的欄位：REST 是 <code>legacy_identifier</code>、MCP 是 <code>legacyIdentifier</code>，沒有是 <code>null</code>。<code>blocked_by</code>／<code>blocks</code>（MCP 的 <code>relations.blockedBy</code>／<code>relations.blocks</code>）每一項也帶這個欄位。</li>
+      <li>查詢：REST 路徑的 <code>:ref</code>、MCP 的票號參數（<code>id</code>、<code>issueId</code>、<code>blockedBy</code> 等）都收舊編號，不分大小寫。<code>NX-12</code>、<code>12</code> 當 NX 編號，其他符合「以英文字母開頭的英數前綴、連字號、數字」的編號當舊編號。回傳的票號一律是 <code>NX-&lt;n&gt;</code>。</li>
+      <li>寫入：只能在開票時用 <code>POST /api/issues</code> 帶 <code>legacy_identifier</code>；不能是 NX 編號（回 <code>400</code>），已經有同一個舊編號回 <code>409</code>，帶既有票的 <code>number</code>、<code>identifier</code>，匯入腳本重跑時可以接續。</li>
+    </ul>
+
+    <h2 id="import">匯入用欄位</h2>
+    <p>新增資料時可以多帶這些欄位，保留舊系統的 id 與時間。省略 <code>created_at</code> 時用目前時間，省略 <code>updated_at</code> 時用 <code>created_at</code>。</p>
+    <div class="table-wrap"><table class="ref wrap-first">
+      <thead><tr><th>新增</th><th>多帶的欄位</th><th>規則</th></tr></thead>
+      <tbody>
+        <tr><td><code>POST /api/issues</code></td><td><code>legacy_identifier</code>、<code>created_at</code>、<code>updated_at</code>、<code>completed_at</code>、<code>canceled_at</code></td><td>舊編號見上一段；直接開成 <code>Done</code>／<code>Canceled</code> 時，對應的完成／取消時間缺省或為 <code>null</code> 就用 <code>updated_at</code></td></tr>
+        <tr><td><code>POST /api/issues/:ref/comments</code></td><td><code>linear_id</code>、<code>created_at</code>、<code>updated_at</code></td><td><code>linear_id</code> 重複回 <code>409</code>，帶既有 comment 的 <code>id</code>；帶 <code>linear_id</code> 的 comment 不會把待驗收的票<a href="api-comments.html#hand-back">交回 agent</a></td></tr>
+        <tr><td><code>POST /api/projects</code></td><td><code>linear_id</code>、<code>created_at</code>、<code>updated_at</code></td><td><code>linear_id</code> 重複回 <code>409</code>，帶既有 Project 的 <code>id</code></td></tr>
+        <tr><td><code>POST /api/sprints</code></td><td><code>linear_id</code>、<code>created_at</code></td><td><code>linear_id</code> 重複回 <code>409</code>，帶既有 Sprint 的 <code>id</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>REST 的 comment、Project、Sprint 回傳都有 <code>linear_id</code>，沒有是 <code>null</code>。時間是 ISO 8601，存進去前一律轉成 UTC。</p>
+
+    <h2 id="sprint">Sprint（Linear 叫 Cycle）</h2>
+    <p>Sprint 依時間區段把票分期。可透過 REST API 或 MCP 操作，網頁不顯示 Sprint。</p>
+    <div class="table-wrap"><table class="ref">
+      <thead><tr><th>用途</th><th>REST</th><th>MCP</th></tr></thead>
+      <tbody>
+        <tr><td>票屬於哪個 Sprint</td><td><code>sprint_id</code>（數字 id），沒有是 <code>null</code></td><td><code>cycle</code>（編號）、<code>cycleId</code>（數字字串），沒有是 <code>null</code></td></tr>
+        <tr><td>篩選</td><td><code>GET /api/issues?sprint=&lt;id&gt;</code>；<code>none</code> 是沒有 Sprint 的票</td><td><code>list_issues</code> 的 <code>cycle</code>：編號、名稱或 id（數字先當編號，名稱不分大小寫）；<code>none</code> 是沒有 Sprint</td></tr>
+        <tr><td>放進、移出</td><td>開票或修改帶 <code>sprint_id</code>；<code>null</code> 移出，不存在回 <code>400</code></td><td><code>save_issue</code> 的 <code>cycle</code>：同查詢的參照格式；<code>null</code> 移出，不存在時整個不寫</td></tr>
+        <tr><td>變更紀錄</td><td><code>field</code> 是 <code>sprint</code>，<code>from_value</code>／<code>to_value</code> 是 Sprint id，可以照常<a href="api-events.html#revert">還原</a></td><td><code>list_issue_events</code> 的 <code>field</code> 一樣是 <code>sprint</code>，<code>from</code>／<code>to</code> 是 Sprint id</td></tr>
+        <tr><td>Sprint 本身</td><td><a href="api-sprints.html"><code>/api/sprints</code></a>：列出、新增、讀一個、修改</td><td><a href="#list_cycles"><code>list_cycles</code></a>：只能列出</td></tr>
+      </tbody>
+    </table></div>
+    <p>用 REST 開票或改票時帶 <code>cycle</code> 會回 <code>400</code>，提示改用 <code>sprint_id</code>（見<a href="api.html#rest-vs-mcp">REST 和 MCP 的名稱</a>）。</p>
+
+    <h3 id="list_cycles"><code>list_cycles</code></h3>
+    <p>參數 <code>type</code>：<code>current</code>、<code>previous</code>、<code>next</code>，不帶就是全部；<code>teamId</code> 相容用、忽略。回 <code>{ cycles }</code>，依編號新到舊，每個有 <code>id</code>（數字字串）、<code>number</code>、<code>name</code>、<code>startsAt</code>、<code>endsAt</code>。</p>
+
+    <p>帶 <code>type</code> 時，有符合條件會回一筆，沒有則回空陣列。<code>current</code> 包含開始時間，排除結束時間。<code>previous</code> 取已結束且開始時間最晚的一期。<code>next</code> 取尚未開始且開始時間最早的一期。</p>
+
+    <h2 id="ignored">照 Linear 習慣帶、會被忽略的參數</h2>
+    <p>舊的 agent 指令照 Linear 的習慣帶這些參數不會出錯，只是沒有效果。</p>
+    <div class="table-wrap"><table class="ref wrap-first">
+      <thead><tr><th>參數</th><th>出現在</th><th>為什麼忽略</th></tr></thead>
+      <tbody>
+        <tr><td><code>team</code></td><td>MCP <code>list_issues</code>、<code>save_issue</code>、<code>list_projects</code></td><td>只有一個 team</td></tr>
+        <tr><td><code>teamId</code></td><td>MCP <code>list_cycles</code></td><td>只有一個 team</td></tr>
+        <tr><td><code>state</code>（Project）</td><td>MCP <code>list_projects</code>、<code>save_project</code></td><td>Project 沒有狀態</td></tr>
+        <tr><td><code>status</code>（查詢參數）</td><td>REST <code>GET /api/projects</code></td><td>Project 沒有狀態，仍列出全部</td></tr>
+        <tr><td><code>status</code>、<code>state</code>（Project）</td><td>REST <code>POST</code>／<code>PATCH /api/projects</code></td><td>Project 沒有狀態；REST 其他不認得的欄位照樣回 <code>400</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>其他 Linear MCP 有、Nextline 沒有的參數，見<a href="mcp-linear.html">和 Linear MCP 的差異</a>。</p>

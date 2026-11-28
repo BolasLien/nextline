@@ -1,6 +1,6 @@
 # Nextline 遠端 MCP（`/mcp`）
 
-給 Claude Code、Codex 讀寫 Nextline 的票。工具名稱和參數照 Linear MCP，Skill 換工具前綴（`mcp__linear__` → `mcp__nextline__`）就能用；不一樣的地方見最後一張表。
+給 Claude Code、Codex 讀寫 Nextline 的票。從 Linear 換過來的設定與工具差異見[Linear 相容與匯入附錄](#linear-compat)。
 
 - 網址：Node 自架預設是 `http://127.0.0.1:3000/mcp`（部署到 HTTPS 或 Cloudflare 時換成自己的網址），Streamable HTTP，只收 `POST`（`GET`、`DELETE` 回 `405`）。
 - 驗證跟 `/api` 一樣：`Authorization: Bearer <token>`，比對 secret `API_TOKEN`（見 `docs/auth.md`）。沒帶、帶錯或 Worker 沒設 `API_TOKEN`，回 `401`。
@@ -61,39 +61,55 @@ Cloudflare 本機測試：`npm run dev:cloudflare` 前在 `.dev.vars` 放 `API_T
 
 ## 工具
 
-票號參數（`id`、`issueId`、`blockedBy` 等）都收 `NX-12`、`12` 或舊編號 `ABC-150`，不分大小寫。回傳的票 `id` 一律是 `NX-<n>`，舊編號在 `legacyIdentifier`。
+票號參數（`id`、`issueId`、`blockedBy` 等）都收 `NX-12` 或 `12`，不分大小寫。回傳的票 `id` 一律是 `NX-<n>`。舊編號與其他相容規格見[Linear 相容與匯入附錄](#linear-compat)。
 
 | 工具 | 參數 | 回傳 |
 | --- | --- | --- |
-| `list_issues` | `state`、`project`、`cycle`、`updatedAt`、`orderBy`、`includeArchived`、`limit`、`cursor`、`team`（忽略） | `{ issues, hasNextPage, cursor? }`，預設依更新時間新到舊，不含 `description`、不含已封存的票 |
+| `list_issues` | `state`、`project`、`updatedAt`、`orderBy`、`includeArchived`、`limit`、`cursor` | `{ issues, hasNextPage, cursor? }`，預設依更新時間新到舊，不含 `description`、不含已封存的票 |
 | `get_issue` | `id`（必填） | 票的全部欄位，含 `description`、`position` 與 `relations.blockedBy`／`relations.blocks` |
-| `save_issue` | `id`（帶了是修改）、`title`（新增必填）、`description`、`state`、`project`、`cycle`、`dueDate`、`before`、`after`、`position`、`blockedBy`、`removeBlockedBy`、`blocks`、`removeBlocks`、`archived`（只能修改時帶）、`actor`、`team`（忽略） | 存完的票（同 `get_issue`） |
+| `save_issue` | `id`（帶了是修改）、`title`（新增必填）、`description`、`state`、`project`、`dueDate`、`before`、`after`、`position`、`blockedBy`、`removeBlockedBy`、`blocks`、`removeBlocks`、`archived`（只能修改時帶）、`actor` | 存完的票（同 `get_issue`） |
 | `list_issue_events` | `issueId`（必填） | `{ events }`，舊到新；每筆 `id`、`field`、`from`、`to`、`actor`、`revertOf`、`revertedBy`、`createdAt` |
 | `revert_issue_event` | `issueId`、`eventId`（必填）、`actor` | `{ issue, event, revertedEvent }`：還原後的票、新寫的「還原了第 N 筆」、被還原的那筆 |
 | `list_comments` | `issueId`（必填） | `{ comments }`，舊到新 |
 | `save_comment` | `id`（帶了是修改）、`issueId`（新增必填）、`body`（必填）、`author` | 存完的 comment。新增時票在 In Review 而 `author` 是人（`OWNER_NAME`，預設 `你`，NX-244），票同時移到 In Progress（寫進變更紀錄，可還原）；agent 的 `author` 不觸發（NX-221） |
 | `list_recent_comments` | `createdAt`（必填）、`limit`、`cursor` | `{ comments, hasNextPage, cursor? }`：跨所有票這個時間（含）之後新增的 comment，舊到新，含 Done、Canceled、已封存的票；每則 `id`、`issueId`、`author`、`body`、`createdAt`、`updatedAt`（Nextline 自己的工具，NX-206） |
-| `list_projects` | `query`、`state`（忽略）、`team`（忽略） | `{ projects }`，釘選的在最上面（照釘選時間新到舊），其餘照 `lastActivityAt` 新到舊，不含 `description`；每個有 `pinnedAt`（`null`＝沒釘選）與 `lastActivityAt`（Project、底下的票、底下票的 comment 最新時間） |
+| `list_projects` | `query` | `{ projects }`，釘選的在最上面（照釘選時間新到舊），其餘照 `lastActivityAt` 新到舊，不含 `description`；每個有 `pinnedAt`（`null`＝沒釘選）與 `lastActivityAt`（Project、底下的票、底下票的 comment 最新時間） |
 | `get_project` | `query`（必填，名稱或 id） | Project，含 `description` |
-| `save_project` | `id`（名稱或 id，帶了是修改）、`name`（新增必填）、`description`、`pinned`（`true` 釘選、`false` 取消，只能修改時帶）、`state`（忽略） | 存完的 Project |
+| `save_project` | `id`（名稱或 id，帶了是修改）、`name`（新增必填）、`description`、`pinned`（`true` 釘選、`false` 取消，只能修改時帶） | 存完的 Project |
 | `merge_project` | `source`（必填，來源 Project 名稱或 id）、`target`（必填，目標 Project 名稱或 id）、`appendDescription`（選填布林，預設 `true`） | `{ target, mergedProjectId, mergedProjectName, movedIssues, descriptionAppended }`：將來源所有票（含已封存）移到目標（不動票的 `updatedAt`）、附加非空說明並移除來源（Nextline 自己的工具） |
-| `list_cycles` | `type`（`current`、`previous`、`next`）、`teamId`（忽略） | `{ cycles }`，依編號新到舊 |
 
 參數細節：
 
 - `state`（票）：`Backlog`、`Todo`、`In Progress`、`In Review`（待驗收）、`Done`、`Canceled`，或 Linear 的 state type（`backlog`、`unstarted`、`started`、`completed`、`canceled`），不分大小寫。新增預設 `Backlog`。`In Review` 的 type 跟 Linear 一樣是 `started`：`save_issue` 帶 `started` 存成 `In Progress`；`list_issues` 帶 `started` 會同時查 `In Progress` 與 `In Review`。列出沒做完的票用 `Backlog,Todo,In Progress,In Review`（以前查 `In Progress` 的 Skill 要檢查是否也要查 `In Review`）。
 - `orderBy`：`updatedAt`（預設）或 `position`（看板順序：先依狀態欄，欄內由上到下）。
 - `before`、`after`、`position`：看板位置，放在某張同一欄的票上面／下面，或直接給整數；一次只能帶一個。新票、換狀態又沒指定時放在那一欄最上面。細節見 `docs/api.md`「看板排序」。
-- 變更紀錄：`save_issue` 改到的每個欄位（`title`、`description`、`status`、`project`、`sprint`、`due_date`、`blocked_by`、`archived`）各寫一筆，`actor` 是誰改的；看板位置不記。`revert_issue_event` 的失敗原因（已經還原過、之後同一個欄位又被改過、現在的值已經不同）見 `docs/api.md`「變更紀錄與還原」，會以 `isError` 回中文說明。
-- `state`（Project）：Nextline 的 Project 沒有狀態（NX-165），`list_projects`、`save_project` 帶了會忽略，回傳也沒有 `status`／`statusType`。
+- 變更紀錄：`save_issue` 改到的每個欄位（`title`、`description`、`status`、`project`、`due_date`、`blocked_by`、`archived`）各寫一筆，`actor` 是誰改的；看板位置不記。`revert_issue_event` 的失敗原因（已經還原過、之後同一個欄位又被改過、現在的值已經不同）見 `docs/api.md`「變更紀錄與還原」，會以 `isError` 回中文說明。
 - 封存（NX-160，不做永久刪除）：`save_issue` 帶 `archived: true` 封存、`false` 取消封存；會寫變更紀錄，可以用 `revert_issue_event` 還原。`list_issues` 預設不含已封存的票，`includeArchived: true` 才列出（參數名稱與預設 `false` 都跟 Linear MCP 一樣）。票的 `archivedAt` 是封存時間，沒封存是 `null`。
 - `project`：Project 名稱（不分大小寫）或 id；`save_issue` 帶 `null` 移出 Project。
-- `cycle`：數字先當 Sprint 編號找，找不到再當 id；也收名稱。`save_issue` 帶 `null` 移出。
 - `updatedAt`（`list_issues`）、`createdAt`（`list_recent_comments`）：ISO 時間、`YYYY-MM-DD`，或相對時間 `-P1D`、`-P2W`、`-PT12H`。
 - `limit`：預設 50，最多 200（Linear 的 250 會以 200 計）。`cursor` 用上一頁回傳的值。
-- `save_issue` 會先檢查所有參照（Project、Cycle、blockedBy 等票號）都存在才寫入；任何一個不存在就整個不寫，回 `isError`。
+- `save_issue` 會先檢查所有參照（Project、blockedBy 等票號）都存在才寫入；任何一個不存在就整個不寫，回 `isError`。
 
-## 跟 Linear MCP 不一樣的地方
+<a id="linear-compat"></a>
+
+## 附錄：Linear 相容與匯入
+
+### 舊編號與相容參數
+
+- 票號參數也接受匯入時保留的舊編號，例如 `ABC-150`，不分大小寫。票與關係摘要的 `legacyIdentifier` 是舊編號，沒有是 `null`。匯入欄位透過 REST 寫入，見 [REST API 附錄](api.md#linear-compat)。
+- `list_issues`、`save_issue`、`list_projects` 的 `team`，以及 `list_cycles` 的 `teamId`，都是選填字串，會忽略。
+- `list_projects`、`save_project` 的 `state` 是選填字串，會忽略。Project 回傳沒有 `status` 或 `statusType`。
+
+### Sprint（Cycle）
+
+- `list_issues`、`save_issue` 都可以帶 `cycle`（字串）。數字先當 Sprint 編號找，再當 id，名稱不分大小寫。查詢帶 `"none"` 找未分期的票，修改帶 `null` 移出。寫入前會檢查指到的 Sprint 是否存在。
+- 票回傳的 `cycle` 是 Sprint 編號，`cycleId` 是 id 的字串，沒有 Sprint 時兩者都是 `null`。變更紀錄的 `field` 是 `sprint`，`from`／`to` 是 Sprint id 字串或 `null`，可以還原。
+- `list_cycles` 回 `{ cycles }`，每項有 `id`（數字字串）、`number`、`name`、`startsAt`、`endsAt`。省略 `type` 列出全部，依編號新到舊。
+- `type` 可帶 `current`（現在已到起始時間、尚未到結束時間）、`previous`（已結束，取起始時間最晚的一期）、`next`（尚未開始，取起始時間最早的一期）。有符合的回一筆，沒有符合的回空陣列。
+
+### 跟 Linear MCP 不一樣的地方
+
+原本使用 Linear 的指令可以把工具前綴從 `mcp__linear__` 換成 `mcp__nextline__`，再依下表確認用到的參數。
 
 | 項目 | Linear MCP | Nextline MCP |
 | --- | --- | --- |

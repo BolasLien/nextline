@@ -22,10 +22,10 @@ intro: agent 回報進度、你回覆驗收，都是 comment。最後一行寫�
         <tr><td><code>issue_number</code></td><td>哪張票（數字）</td></tr>
         <tr><td><code>author</code></td><td>誰寫的，自由填寫的文字</td></tr>
         <tr><td><code>body</code></td><td>內容，Markdown</td></tr>
-        <tr><td><code>linear_id</code></td><td>搬資料用的外部 id，沒有是 <code>null</code></td></tr>
         <tr><td><code>created_at</code>、<code>updated_at</code></td><td>建立、最後修改時間</td></tr>
       </tbody>
     </table></div>
+    <p>回應中的匯入欄位見<a href="linear-compat.html#import">附錄</a>。</p>
 
     <h2 id="next-step">「下一步：」</h2>
     <p>票的 <code>next_step</code> 取自<strong>最新一則</strong> comment 裡以「下一步：」開頭的那一行（全形或半形冒號都可以，前面可以有清單符號），取冒號後面的文字；有好幾行就取最後一個。最新那則沒寫，<code>next_step</code> 就是 <code>null</code>。建議 agent 每則回報都用這行收尾：</p>
@@ -44,14 +44,12 @@ intro: agent 回報進度、你回覆驗收，都是 comment。最後一行寫�
     <h2 id="create">寫一則 comment</h2>
     <div class="endpoint">
       <div class="ep-head"><span class="method m-post">POST</span><span class="path">/api/issues/:ref/comments</span>
-        <span class="ep-desc">回 <code>201</code> 與存好的 comment。</span></div>
+        <span class="ep-desc">回 <code>201</code> 與存好的 comment。匯入舊資料時可以多帶的欄位見<a href="linear-compat.html#import">匯入用欄位</a>。</span></div>
       <div class="ep-body">
         <div class="params">
           <h4>內容</h4>
           <div class="param"><code>author</code><span class="type">string · 必填</span><p>誰寫的，例如 <code>my-repo agent</code>。</p></div>
           <div class="param"><code>body</code><span class="type">markdown · 必填</span></div>
-          <div class="param"><code>linear_id</code><span class="type">string</span><p>搬資料用；已經有同一個 id 回 <code>409</code>，帶既有 comment 的 <code>id</code>。</p></div>
-          <div class="param"><code>created_at</code>、<code>updated_at</code><span class="type">ISO 時間</span><p>搬資料用，沒帶就是現在。</p></div>
         </div>
         <div class="ex">
           <h4>請求</h4>
@@ -65,7 +63,6 @@ intro: agent 回報進度、你回覆驗收，都是 comment。最後一行寫�
   <span class="k">"issue_number"</span>: 13,
   <span class="k">"author"</span>: "my-agent",
   <span class="k">"body"</span>: "做好了\n下一步：你看一下",
-  <span class="k">"linear_id"</span>: null,
   <span class="k">"created_at"</span>: "2026-11-20T09:15:02.511Z",
   <span class="k">"updated_at"</span>: "2026-11-20T09:15:02.511Z"
 }</pre>
@@ -77,7 +74,7 @@ intro: agent 回報進度、你回覆驗收，都是 comment。最後一行寫�
     <ul>
       <li>agent 寫的 comment 不會改狀態，所以 agent 可以放心在待驗收的票上補充說明。</li>
       <li>判斷「人還是 agent」是看 <code>author</code>：只有網頁上那個人的名字會觸發，其他名稱都當成 agent。名字用 <code>NEXTLINE_OWNER_NAME</code> 設定（見<a href="install.html">安裝</a>；Cloudflare 跑法是 <code>wrangler.jsonc</code> 的 <code>OWNER_NAME</code> 變數），沒設定是「你」；<code>GET /api/owner</code> 查得到目前的名字。</li>
-      <li>帶 <code>linear_id</code> 的搬資料寫入不會觸發；其他狀態的票也不會。</li>
+      <li>其他狀態的票不會觸發；帶有<a href="linear-compat.html#import">匯入識別碼</a>的 comment 也不會。</li>
     </ul>
 
     <h2 id="recent">跨票列出新的 comment</h2>

@@ -21,13 +21,11 @@ intro: 開票、查票、改狀態、調整看板順序、封存。網頁和 MCP
       <tbody>
         <tr><td><code>number</code></td><td>編號（數字）</td></tr>
         <tr><td><code>identifier</code></td><td>票號，<code>NX-&lt;number&gt;</code></td></tr>
-        <tr><td><code>legacy_identifier</code></td><td>從其他系統搬來的舊編號，沒有是 <code>null</code></td></tr>
         <tr><td><code>title</code></td><td>標題</td></tr>
         <tr><td><code>description</code></td><td>描述，Markdown</td></tr>
         <tr><td><code>status</code></td><td><code>Backlog</code>、<code>Todo</code>、<code>In Progress</code>、<code>In Review</code>（待驗收）、<code>Done</code>、<code>Canceled</code></td></tr>
         <tr><td><code>position</code></td><td>同一欄裡的順序，小的在上（見<a href="#order">看板排序</a>）</td></tr>
         <tr><td><code>project_id</code></td><td>Project id，沒有是 <code>null</code></td></tr>
-        <tr><td><code>sprint_id</code></td><td>Sprint id，沒有是 <code>null</code></td></tr>
         <tr><td><code>due_date</code></td><td>到期日 <code>YYYY-MM-DD</code>，沒有是 <code>null</code></td></tr>
         <tr><td><code>created_at</code>、<code>updated_at</code></td><td>建立、最後修改時間</td></tr>
         <tr><td><code>completed_at</code>、<code>canceled_at</code></td><td>改成 <code>Done</code>／<code>Canceled</code> 時自動填，改成其他狀態就清掉</td></tr>
@@ -35,6 +33,7 @@ intro: 開票、查票、改狀態、調整看板順序、封存。網頁和 MCP
         <tr><td><code>next_step</code></td><td>只能讀：最新一則 comment 裡「下一步：」後面的文字；最新那則沒寫就是 <code>null</code>。看板卡片顯示這一句</td></tr>
       </tbody>
     </table></div>
+    <p>回應中的相容欄位見<a href="linear-compat.html">Linear 相容與匯入附錄</a>。</p>
 
     <h2 id="list">列出票</h2>
     <div class="endpoint">
@@ -46,7 +45,6 @@ intro: 開票、查票、改狀態、調整看板順序、封存。網頁和 MCP
           <div class="param"><code>status</code><span class="type">string</span><p>六種狀態之一；可逗號分隔（<code>Todo,In Review</code>）或重複帶（<code>status=Todo&amp;status=Done</code>）。</p></div>
           <div class="param"><code>sort</code><span class="type">updated | position</span><p><code>updated</code>（預設）是更新時間新到舊；<code>position</code> 是看板順序：先依狀態欄，欄內由上到下。</p></div>
           <div class="param"><code>project</code><span class="type">id | none</span><p><code>none</code> 是沒有 Project 的票。</p></div>
-          <div class="param"><code>sprint</code><span class="type">id | none</span><p><code>none</code> 是沒有 Sprint 的票。</p></div>
           <div class="param"><code>updated_since</code><span class="type">ISO 時間</span><p><code>updated_at</code> 大於等於這個時間。</p></div>
           <div class="param"><code>updated_before</code><span class="type">ISO 時間</span><p><code>updated_at</code> 小於這個時間。</p></div>
           <div class="param"><code>archived</code><span class="type">exclude | include | only</span><p>沒帶或 <code>exclude</code> 不含已封存的票；<code>include</code> 都要；<code>only</code> 只要已封存的。</p></div>
@@ -80,18 +78,16 @@ intro: 開票、查票、改狀態、調整看板順序、封存。網頁和 MCP
     <h2 id="create">開一張票</h2>
     <div class="endpoint">
       <div class="ep-head"><span class="method m-post">POST</span><span class="path">/api/issues</span>
-        <span class="ep-desc">回 <code>201</code> 與存好的票（格式同<a href="#get">讀一張票</a>）。沒帶 <code>status</code> 就是 Backlog；沒指定位置就放在那一欄最上面。開票不寫變更紀錄。</span></div>
+        <span class="ep-desc">回 <code>201</code> 與存好的票（格式同<a href="#get">讀一張票</a>）。沒帶 <code>status</code> 就是 Backlog；沒指定位置就放在那一欄最上面。開票不寫變更紀錄。匯入舊資料時可以多帶的欄位見<a href="linear-compat.html#import">匯入用欄位</a>。</span></div>
       <div class="ep-body">
         <div class="params">
           <h4>內容</h4>
           <div class="param"><code>title</code><span class="type">string · 必填</span></div>
           <div class="param"><code>description</code><span class="type">markdown</span><p>預設空字串。</p></div>
           <div class="param"><code>status</code><span class="type">string</span><p>預設 <code>Backlog</code>。直接開成 <code>Done</code>／<code>Canceled</code> 會自動填完成／取消時間。</p></div>
-          <div class="param"><code>project_id</code>、<code>sprint_id</code><span class="type">number</span><p>不存在回 <code>400</code>。</p></div>
+          <div class="param"><code>project_id</code><span class="type">number</span><p>不存在回 <code>400</code>。</p></div>
           <div class="param"><code>due_date</code><span class="type">YYYY-MM-DD</span></div>
           <div class="param"><code>before</code>、<code>after</code>、<code>position</code><span class="type">票號 | number</span><p>看板位置，一次只能帶一個，見<a href="#order">看板排序</a>。</p></div>
-          <div class="param"><code>legacy_identifier</code><span class="type">string</span><p>搬資料用：舊系統的編號，例如 <code>ABC-150</code>（不能是 NX 編號）；已經有同一個舊編號回 <code>409</code>，帶既有票的 <code>number</code>、<code>identifier</code>。</p></div>
-          <div class="param"><code>created_at</code>、<code>updated_at</code>、<code>completed_at</code>、<code>canceled_at</code><span class="type">ISO 時間</span><p>搬資料用：保留原本的時間；沒帶就用現在。</p></div>
         </div>
         <div class="ex">
           <h4>請求</h4>
@@ -125,7 +121,7 @@ intro: 開票、查票、改狀態、調整看板順序、封存。網頁和 MCP
           <h4>路徑參數</h4>
           <div class="param"><code>:ref</code><span class="type">NX-12 | 12</span><p>也收舊編號，見<a href="api.html#ref">票號</a>。</p></div>
           <h4 style="margin-top:16px">blocked_by／blocks 每一項</h4>
-          <div class="param"><code>identifier</code>、<code>number</code>、<code>legacy_identifier</code>、<code>title</code>、<code>status</code></div>
+          <div class="param"><code>identifier</code>、<code>number</code>、<code>title</code>、<code>status</code></div>
         </div>
         <div class="ex">
           <h4>請求</h4>
@@ -139,7 +135,6 @@ intro: 開票、查票、改狀態、調整看板順序、封存。網頁和 MCP
   <span class="c">…</span>
   <span class="k">"blocked_by"</span>: [
     { <span class="k">"identifier"</span>: "NX-11", <span class="k">"number"</span>: 11,
-      <span class="k">"legacy_identifier"</span>: null,
       <span class="k">"title"</span>: "建立資料表", <span class="k">"status"</span>: "In Progress" }
   ],
   <span class="k">"blocks"</span>: []
@@ -158,7 +153,7 @@ intro: 開票、查票、改狀態、調整看板順序、封存。網頁和 MCP
           <div class="param"><code>title</code><span class="type">string</span><p>不能是空的。</p></div>
           <div class="param"><code>description</code><span class="type">markdown</span></div>
           <div class="param"><code>status</code><span class="type">string</span><p>換欄又沒指定位置時，放到新那一欄最上面。</p></div>
-          <div class="param"><code>project_id</code>、<code>sprint_id</code><span class="type">number | null</span><p><code>null</code> 移出。</p></div>
+          <div class="param"><code>project_id</code><span class="type">number | null</span><p><code>null</code> 移出。</p></div>
           <div class="param"><code>due_date</code><span class="type">YYYY-MM-DD | null</span><p><code>null</code> 清掉。</p></div>
           <div class="param"><code>archived</code><span class="type">boolean</span><p>見<a href="#archive">封存</a>。</p></div>
           <div class="param"><code>before</code>、<code>after</code>、<code>position</code><span class="type">票號 | number</span><p>看板位置。只改位置不寫變更紀錄、不更新 <code>updated_at</code>。</p></div>

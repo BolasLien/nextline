@@ -21,12 +21,12 @@ intro: 把票分組。Project 有名稱和長篇說明，可以釘選；沒有�
         <tr><td><code>id</code></td><td>數字</td></tr>
         <tr><td><code>name</code></td><td>名稱，不可重複</td></tr>
         <tr><td><code>description</code></td><td>長篇說明，Markdown（適合放規格）</td></tr>
-        <tr><td><code>linear_id</code></td><td>搬資料用的外部 id，沒有是 <code>null</code></td></tr>
         <tr><td><code>created_at</code>、<code>updated_at</code></td><td>建立、最後修改時間</td></tr>
         <tr><td><code>pinned_at</code></td><td>釘選時間，沒釘選是 <code>null</code></td></tr>
         <tr><td><code>last_activity_at</code></td><td>只能讀：Project 本身、底下任一張票（含已封存）的更新時間、底下任一張票最新 comment 的時間，取最新的一個</td></tr>
       </tbody>
     </table></div>
+    <p>回應中的匯入欄位見<a href="linear-compat.html#import">附錄</a>。</p>
 
     <h2 id="list">列出 Project</h2>
     <div class="endpoint">
@@ -37,13 +37,12 @@ intro: 把票分組。Project 有名稱和長篇說明，可以釘選；沒有�
     <h2 id="create">新增 Project</h2>
     <div class="endpoint">
       <div class="ep-head"><span class="method m-post">POST</span><span class="path">/api/projects</span>
-        <span class="ep-desc">回 <code>201</code> 與存好的 Project。名稱重複回 <code>409</code>，帶既有 Project 的 <code>id</code>。</span></div>
+        <span class="ep-desc">回 <code>201</code> 與存好的 Project。名稱重複回 <code>409</code>，帶既有 Project 的 <code>id</code>。匯入舊資料時可以多帶的欄位見<a href="linear-compat.html#import">匯入用欄位</a>。</span></div>
       <div class="ep-body">
         <div class="params">
           <h4>內容</h4>
           <div class="param"><code>name</code><span class="type">string · 必填</span></div>
           <div class="param"><code>description</code><span class="type">markdown</span></div>
-          <div class="param"><code>linear_id</code>、<code>created_at</code>、<code>updated_at</code><span class="type">搬資料用</span></div>
         </div>
         <div class="ex">
           <h4>請求</h4>
@@ -92,4 +91,4 @@ intro: 把票分組。Project 有名稱和長篇說明，可以釘選；沒有�
     </div>
 
     <h2 id="no-status">Project 沒有狀態</h2>
-    <p>Project 沒有「進行中／完成」這類狀態，回應裡也沒有 <code>status</code>。為了相容其他工具的習慣，新增或修改時帶 <code>status</code>（或 <code>state</code>）不會報錯，會直接忽略；其他不認得的欄位回 <code>400</code>。Project 也不能刪除。</p>
+    <p>Project 沒有「進行中／完成」這類狀態，回應裡也沒有 <code>status</code>。舊的篩選與寫入參數見<a href="linear-compat.html#ignored">附錄</a>。Project 也不能刪除。</p>

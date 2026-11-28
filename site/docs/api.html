@@ -43,14 +43,13 @@ curl -H "Authorization: Bearer $NEXTLINE_API_TOKEN" http://127.0.0.1:3000/api/is
         <tr><td>狀態</td><td><code>status</code></td><td><code>state</code></td></tr>
         <tr><td>到期日</td><td><code>due_date</code></td><td><code>dueDate</code></td></tr>
         <tr><td>Project</td><td><code>project_id</code>（數字 id）</td><td><code>project</code>（名稱或 id）</td></tr>
-        <tr><td>Sprint</td><td><code>sprint_id</code>（數字 id）</td><td><code>cycle</code>（編號、名稱或 id）</td></tr>
         <tr><td>blocked by</td><td><code>POST /api/issues/:ref/blockers</code> 的 <code>blocked_by</code></td><td><code>blockedBy</code></td></tr>
       </tbody>
     </table></div>
-    <p>MCP 對不認得的參數照 Linear MCP 的習慣直接忽略，REST 則回 <code>400</code>。</p>
+    <p>MCP 會忽略不認得的參數，REST 則回 <code>400</code>。相容欄位與例外見<a href="linear-compat.html">Linear 相容與匯入附錄</a>。</p>
 
     <h2 id="ref">票號 <code>:ref</code></h2>
-    <p>路徑裡的 <code>:ref</code> 收 <code>NX-12</code> 或 <code>12</code>，不分大小寫。從其他系統搬進來的票如果有舊編號（<code>legacy_identifier</code>，格式像 <code>ABC-150</code>），也可以用舊編號查。</p>
+    <p>路徑裡的 <code>:ref</code> 收 <code>NX-12</code> 或 <code>12</code>，不分大小寫。匯入的票也可以用舊系統的編號查，見<a href="linear-compat.html#legacy">舊編號</a>。</p>
 
     <h2 id="paging">分頁</h2>
     <p>列表類的路徑用 <code>limit</code>（預設 50、最多 200）與 <code>offset</code>。回應帶 <code>has_more</code>，是 <code>true</code> 就把 <code>offset</code> 加上 <code>limit</code> 再拿下一頁：</p>
@@ -73,11 +72,12 @@ curl -H "Authorization: Bearer $NEXTLINE_API_TOKEN" http://127.0.0.1:3000/api/is
 ```json
 { "error": "status 必須是 Backlog、Todo、In Progress、In Review、Done、Canceled 其中之一" }
 ```
+    <p>例如修改 comment 時把 <code>body</code> 寫成 <code>text</code>：</p>
 ```json
 {
-  "error": "不認得的欄位：state。state 請改用 status（REST 用 snake_case，例如 status、due_date）。可以帶的欄位：title、description、status、project_id、sprint_id、due_date、archived、position、before、after、actor",
-  "unknown_fields": ["state"],
-  "allowed_fields": ["title", "description", "status", "project_id", "sprint_id", "due_date", "archived", "position", "before", "after", "actor"]
+  "error": "不認得的欄位：text。可以帶的欄位：body",
+  "unknown_fields": ["text"],
+  "allowed_fields": ["body"]
 }
 ```
 
@@ -88,7 +88,7 @@ curl -H "Authorization: Bearer $NEXTLINE_API_TOKEN" http://127.0.0.1:3000/api/is
 ```
     <p>資料庫讀不到時回 <code>503</code> 與 <code>{ "ok": false, "db": "error" }</code>。</p>
 
-    <h2 id="index">所有路徑</h2>
+    <h2 id="index">常用路徑</h2>
     <div class="table-wrap"><table class="ref">
       <thead><tr><th>方法與路徑</th><th>做什麼</th></tr></thead>
       <tbody>
@@ -110,7 +110,5 @@ curl -H "Authorization: Bearer $NEXTLINE_API_TOKEN" http://127.0.0.1:3000/api/is
         <tr><td><code>POST /api/projects</code></td><td><a href="api-projects.html#create">新增 Project</a></td></tr>
         <tr><td><code>GET /api/projects/:id</code></td><td><a href="api-projects.html#get">讀一個 Project</a></td></tr>
         <tr><td><code>PATCH /api/projects/:id</code></td><td><a href="api-projects.html#update">修改、釘選 Project</a></td></tr>
-        <tr><td><code>GET</code>／<code>POST /api/sprints</code></td><td><a href="api-sprints.html">Sprint</a></td></tr>
-        <tr><td><code>GET</code>／<code>PATCH /api/sprints/:id</code></td><td><a href="api-sprints.html">Sprint</a></td></tr>
       </tbody>
     </table></div>
