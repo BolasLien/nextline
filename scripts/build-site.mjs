@@ -284,6 +284,7 @@ function homePage(page) {
     <a class="brand" href="#top" aria-label="Nextline 首頁">${LOGO}Nextline</a>
     <nav aria-label="主要">
       <a class="hide-s" href="#how">怎麼用</a>
+      <a class="hide-s" href="#example">使用範例</a>
       <a class="hide-s" href="#start">開始</a>
       <a href="docs/index.html">文件</a>
       <a class="gh" href="${GITHUB}">GitHub</a>

@@ -3,6 +3,8 @@ title: 給 agent 的協作規範
 crumb: 操作指南
 intro: 一份可以直接貼進 AGENTS.md／CLAUDE.md 的範本，讓 Claude Code、Codex 照同一套格式開票、回報進度、送待驗收。
 -->
+    <div class="note">剛開始用，先貼<a href="../index.html#example">首頁使用範例下方的 9 條起步規則</a>就夠了。這頁是進階的完整範本：多個 Project、依賴票、固定開票格式、REST API 備援都用得到時再換成這份。</div>
+
     <h2 id="why">為什麼要寫</h2>
     <p>接上 MCP 之後 agent 就能讀寫票，但它不知道你希望票怎麼寫、進度怎麼回報、做完停在哪。把規範寫進 repo 的 <code>AGENTS.md</code>（Codex 等）或 <code>CLAUDE.md</code>（Claude Code），每個 agent 開工時都會讀到，看板上的卡片就會是同一種樣子。</p>
     <p>範本裡的格式是建議，Nextline 不會檢查。Nextline 只認兩件事：</p>
@@ -11,7 +13,7 @@ intro: 一份可以直接貼進 AGENTS.md／CLAUDE.md 的範本，讓 Claude Cod
       <li>comment 的 <code>author</code> 是不是網頁上那個人的名字（<code>NEXTLINE_OWNER_NAME</code>，預設「你」）。只有這個名字回覆待驗收的票，票才會交回 In Progress（見<a href="api-comments.html#hand-back">回覆待驗收的票會交回 agent</a>）。</li>
     </ul>
 
-    <h2 id="template">範本</h2>
+    <h2 id="template">完整範本（進階）</h2>
     <p>整段複製，換掉 <code>&lt;…&gt;</code> 佔位文字：Nextline 網址、repo 名、你在網頁上的名字。只用 MCP 或只用 REST 的話，刪掉用不到的那一行。同一份也在 repo 的 <a href="https://github.com/BolasLien/nextline/blob/main/docs/agents-template.md"><code>docs/agents-template.md</code></a>。</p>
 ```markdown
 ## Nextline（任務系統）
