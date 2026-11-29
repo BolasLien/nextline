@@ -6,13 +6,15 @@ import { BoardPage } from './board/BoardPage';
 import { IssuePage } from './issue/IssuePage';
 import { IssueSync, IssueSyncContext } from './issue/issueSync';
 import { IssuesPage } from './issues/IssueList';
-import { NotFoundPage, PlaceholderPage } from './pages/PlaceholderPage';
+import { NotFoundPage } from './pages/PlaceholderPage';
 import { ActiveIssueContext, ActiveIssueStore } from './palette/activeIssue';
 import { ProjectPage } from './projects/ProjectPage';
 import { ProjectsPage } from './projects/ProjectsPage';
 import { ProjectsProvider } from './projects/ProjectsProvider';
+import { SettingsPage } from './settings/SettingsPage';
 import { WAITING_PATH } from './shell/NavSections';
 import { AppShell } from './shell/AppShell';
+import { StatsPage } from './stats/StatsPage';
 import { ThemeProvider } from './theme/ThemeProvider';
 import type { ThemeChoice } from './theme/theme';
 import { ToastProvider } from './toast/ToastProvider';
@@ -34,8 +36,10 @@ export function AppRoutes() {
         <Route path="sprints/:number" element={<Navigate to="/" replace />} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:id" element={<ProjectPage />} />
+        <Route path="stats" element={<StatsPage />} />
         <Route path="views/:id" element={<Navigate to="/" replace />} />
-        <Route path="settings/*" element={<PlaceholderPage title="設定" icon="settings" />} />
+        {/* 唯讀「連線與設定」（NX-286）；舊的 /settings/* 子路徑一律顯示同一頁 */}
+        <Route path="settings/*" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

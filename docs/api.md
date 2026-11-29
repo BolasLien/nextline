@@ -137,7 +137,7 @@
 | 方法與路徑 | 說明 |
 | --- | --- |
 | `GET /api/issues/:ref/comments` | 依 `created_at` 舊到新 |
-| `POST /api/issues/:ref/comments` | 內容 `author`（必填，誰寫的）、`body`（必填）。匯入用欄位見[Linear 相容與匯入附錄](#linear-compat)。票在 `In Review` 而 `author` 是人（`GET /api/owner` 的名字，預設 `你`）時，票同時移到 `In Progress`，寫一筆 `status` 變更紀錄（`actor` 是那個名字，可還原）；agent 的 `author`（`阿澈`、`<repo> agent`、`mcp`、`api` 等）、其他狀態的票都不動狀態（NX-221）。回傳仍是 comment |
+| `POST /api/issues/:ref/comments` | 內容 `author`（必填，誰寫的）、`body`（必填）、`linear_id`、`created_at`、`updated_at`（後三個搬家用）；`linear_id` 重複回 `409`。票在 `In Review` 而 `author` 是人（`GET /api/owner` 的名字，預設 `你`）時，票同時移到 `Todo` 並寫一筆 `status` 變更紀錄（`actor` 是那個名字，可還原）；網頁端（`/app-api`）、REST API（`/api`）與 MCP（`/mcp`）行為一致（NX-287）。agent 的 `author`（`阿澈`、`<repo> agent`、`mcp`、`api` 等）、帶 `linear_id` 的搬家資料、其他狀態的票都不動狀態。回傳仍是 comment |
 | `GET /api/comments?created_since=<ISO>` | 跨所有票列出這個時間（含）之後新增的 comment（NX-206），不論票的狀態，Done、Canceled、已封存的票都列。`created_since` 必填；`created_before`（不含）選填；`limit`（預設 50，最多 200）、`offset` 分頁。依 `created_at` 舊到新（同時間照 `id`）。回 `{ "comments": [...], "limit", "offset", "has_more" }`，每則是 comment 的欄位再加 `identifier`（票號 `NX-<n>`）。看的是新增時間：修改 comment 不會讓它出現在這裡 |
 | `GET /api/comments/:id` | 單則 |
 | `PATCH /api/comments/:id` | 內容 `body` |
@@ -155,6 +155,19 @@
 Project 的欄位：`id`、`name`、`description`、`created_at`、`updated_at`、`pinned_at`（釘選時間，`null`＝沒釘選）、`last_activity_at`（NX-162：Project 的 `updated_at`、底下任一張票（含已封存）的 `updated_at`、底下任一張票最新 comment 的 `created_at`，取最新的一個；查詢時即時算，不能寫入）。匯入用欄位見[Linear 相容與匯入附錄](#linear-compat)。
 
 Project 沒有狀態。舊的篩選與寫入參數見[Linear 相容與匯入附錄](#linear-compat)。網頁側欄照這裡的順序取前 7 個（手機「更多」相同），其餘在網頁的 `/projects` 找得到。
+
+## 數據統計
+
+`GET /api/stats`（`/app-api/stats` 相同）：從既有的 `issues`、`projects`、`comments`、`issue_events` 即時計算工作統計，不排除舊搬家票、排除已封存（`archived_at IS NOT NULL`）的票。
+
+參數（皆選填）：
+
+| 參數 | 說明 |
+| --- | --- |
+| `range` | `30`（預設，近 30 天）、`90`（近 90 天）、`all`（全部） |
+| `tz_offset` | 當地時區與 UTC 的分鐘差（整數，`-720`～`840`，預設 `480`＝台北 UTC+8），用於日期切分與 24 小時分布 |
+
+回應包含：`generated_at`、`tz_offset`、`range`、`owner`、`open_counts`、`summary`（`done_count`、`active_days`、`longest_streak`、`weekly_avg`、`human_actions`、`agent_actions`、`agent_ratio`）、`done_by_day`（固定過去 52 週）、`activity_by_day`（固定過去 52 週）、`weekly_trend`、`by_project`、`actors`、`hours`（`human`／`agent` 各 24 小時陣列）。
 
 ## 不做
 

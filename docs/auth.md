@@ -46,6 +46,8 @@ React App（`app/`）讀寫資料一律打 `/app-api/*`，不打 `/api/*`：
 為什麼不是「`/api` 加驗 `CF_Authorization` cookie」：`/api/*` 是 Bypass，Access 不會補 header；官方建議驗 `Cf-Access-Jwt-Assertion` header，不要靠 cookie，因為 cookie 不保證會帶 [¹](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)。另外 Bypass 完全不套用 Access、也不記錄 [²](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/#bypass)，讓瀏覽器走 Bypass 等於少了邊緣那一層。
 
 - **登入過期**：前端每個請求帶 `X-Requested-With: XMLHttpRequest`，Access 在 session 過期時回 `401` 而不是轉址到登入頁 [³](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/#ajax)；萬一還是轉址，`fetch` 用 `redirect: 'manual'` 會拿到 `opaqueredirect`，前端也當 401。畫面頂端出現「重新登入」，按下去重新整理，Access 帶去登入後回到同一頁。
+- **登出（NX-226，CASA 2.2.1）**：側欄最下面（「外觀」上方）與手機「更多」（Project 下方、「外觀」上方）的「登出」是一般連結，連到 `/cdn-cgi/access/logout`（同網域，Access 在邊緣處理，不會進 Worker）。Access 會馬上清掉瀏覽器的 `CF_Authorization`，並撤銷這個使用者在所有 Access application 的 session，之前發的 token 20～30 秒內不再被接受 [⁵](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)。Worker 只認 Access 補上的 `Cf-Access-Jwt-Assertion`、不認 cookie，所以 Access 不再放行舊 cookie 後，`/app-api` 回 `401`、網頁回 `403`（`worker/routes.test.ts`「登出後」）。不改 session 時間（維持 24 小時）。IdP（Google 等）那邊的登入不會一起登出；借來的電腦要另外登出 IdP。
+  - 部署後驗（本機沒有 Access，測不到）：① 登入正式站，DevTools 複製 `CF_Authorization` 的值；② 按「登出」，看到 Access 的已登出頁；③ 重新整理 `/` 會被帶到 Access 登入頁；④ 等 30 秒後 `curl -i -H 'X-Requested-With: XMLHttpRequest' -H "Cookie: CF_Authorization=<舊值>" https://<你的網址>/app-api/issues` 應回 `401`（不是 200、不帶資料）。
 - **防 CSRF**：`/app-api` 的寫入（GET／HEAD／OPTIONS 以外）要求 `Origin` 等於本站、`Sec-Fetch-Site`（有帶時）是 `same-origin`，否則回 `403`（`worker/web/csrf.ts`，照 OWASP「Verifying Origin With Standard Headers」與 Fetch Metadata）。
 - **靜態檔也先驗**：`wrangler.jsonc` 的 `assets.run_worker_first = true`，所有請求都先進 Worker；網頁路徑驗過 JWT 才交給 `env.ASSETS`，找不到的路徑回 `index.html`（SPA fallback）[⁴](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/)。`/api`、`/app-api`、`/mcp`、`/health`、`/legacy` 由 Worker 自己處理，不會被 SPA fallback 蓋掉。
 
@@ -66,7 +68,7 @@ agent  → 獨立 Bearer token            → /api、/mcp → 共用核心
                                                    SQLite 檔案
 ```
 
-所有入口都先核對設定的 Host；有 Origin 時必須與設定相同。HTTPS 模式只接受指定 socket IP 的代理，且 `X-Forwarded-Proto` 必須精確為 `https`，`X-Forwarded-Host` 若存在須等於 Host。公開 origin 不從標頭推算，不使用 `Forwarded`／`X-Forwarded-For` 取得身分。HTTP loopback 模式拒絕代理 Host／Proto 標頭。缺少必要設定拒絕啟動。
+所有入口都先核對 Host；有 Origin 時必須與該次請求的 Host 一致。HTTP loopback 模式允許同連接埠的 `127.0.0.1`、`localhost`、`[::1]`（仍拒絕其他 Host 與代理 Host／Proto 標頭）；HTTPS 模式只接受精確的公開 Host 與指定 socket IP 的代理，且 `X-Forwarded-Proto` 必須精確為 `https`，`X-Forwarded-Host` 若存在須等於 Host。公開 origin 不從標頭推算，不使用 `Forwarded`／`X-Forwarded-For` 取得身分。缺少必要設定拒絕啟動。
 
 | 入口 | 授權 | 拒絕及驗證 |
 | --- | --- | --- |

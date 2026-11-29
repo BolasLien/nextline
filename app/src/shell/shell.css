@@ -372,3 +372,71 @@
   background: var(--color-surface-2);
   color: var(--color-text-muted);
 }
+
+/* 桌面側欄左下的 Settings（NX-286 追加）：按下往上展開「連線與設定」、外觀、登出 */
+.nl-settings {
+  position: relative;
+  flex: none;
+}
+.nl-settings-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nl-settings-toggle[aria-expanded='true'] {
+  background: var(--color-surface);
+}
+.nl-settings-panel {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+.nl-settings-panel[hidden] {
+  display: none;
+}
+.nl-settings-panel .theme {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+}
+.nl-settings-panel .nl-seg {
+  display: flex;
+}
+.nl-settings-panel .nl-seg button {
+  flex: 1;
+  padding: 7px 4px;
+}
+.nl-settings-panel .logout {
+  padding: 0;
+}
+.nl-settings-panel .logout .nl-btn {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-weight: var(--font-weight-regular);
+  font-size: var(--font-size-md);
+}
+.nl-settings-panel .logout .nl-btn:hover {
+  background: var(--color-hover);
+}
+.nl-settings-panel .logout [role='alert'] {
+  margin: 4px 10px;
+  font-size: var(--font-size-xs);
+  color: var(--color-danger);
+}

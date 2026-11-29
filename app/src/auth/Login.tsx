@@ -65,9 +65,12 @@ export function Login() {
   );
 }
 
+// Cloudflare Access 登入（正式站）：導到 Access 的登出網址，Access 清掉 CF_Authorization 並撤銷這個 session（NX-226，CASA 2.2.1）。
+export const ACCESS_LOGOUT_PATH = '/cdn-cgi/access/logout';
+
 export function LogoutButton() {
   const [error, setError] = useState('');
-  if (!isLocalAuth()) return null;
+  if (!isLocalAuth()) return <div className="logout"><a className="nl-btn nl-btn--secondary nl-btn--sm" href={ACCESS_LOGOUT_PATH}>登出</a></div>;
   async function logout() {
     try {
       const response = await fetch('/auth/logout', { method: 'POST' });

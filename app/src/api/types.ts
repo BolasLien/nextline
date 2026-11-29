@@ -191,3 +191,53 @@ export interface SprintUpdate {
   starts_at?: string;
   ends_at?: string;
 }
+
+// 數據統計（GET /stats，NX-273）
+export type StatsRange = '30' | '90' | 'all';
+
+export interface StatsDoneItem {
+  identifier: string;
+  title: string;
+  project_id: number | null;
+  project_name: string | null;
+  completed_at: string;
+}
+
+export interface StatsResponse {
+  generated_at: string;
+  tz_offset: number;
+  range: StatsRange;
+  owner: string;
+  open_counts: Record<IssueStatus, number>;
+  summary: {
+    done_count: number;
+    active_days: number;
+    longest_streak: number;
+    weekly_avg: number;
+    human_actions: number;
+    agent_actions: number;
+    agent_ratio: number;
+  };
+  done_by_day: Record<string, StatsDoneItem[]>;
+  activity_by_day: Record<string, number>;
+  weekly_trend: {
+    label: string;
+    start_date: string;
+    end_date: string;
+    count: number;
+  }[];
+  by_project: {
+    project_id: number | null;
+    project_name: string;
+    count: number;
+  }[];
+  actors: {
+    name: string;
+    is_human: boolean;
+    count: number;
+  }[];
+  hours: {
+    human: number[];
+    agent: number[];
+  };
+}

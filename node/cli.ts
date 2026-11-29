@@ -1,6 +1,8 @@
 import { configFromEnv, requireNodeVersion } from './config';
 import { openDatabase } from './database';
-import { LocalAuth } from './auth';
+import { LocalAuth, validOwnerName } from './auth';
+import { DEFAULT_OWNER_NAME } from '../worker/api/owner';
+import { createInterface } from 'node:readline/promises';
 import { snapshot } from './backup';
 import { join } from 'node:path';
 
@@ -33,6 +35,26 @@ async function readPassword(): Promise<string> {
   });
 }
 
+// NX-288：擁有者名稱存進 SQLite，之後不用每次 export NEXTLINE_OWNER_NAME。
+// 自動化用 --owner-name <名字>（或 --owner-name=<名字>）；終端機互動時直接問。
+function ownerNameArg(): string | undefined {
+  const index = process.argv.findIndex((arg) => arg === '--owner-name' || arg.startsWith('--owner-name='));
+  if (index === -1) return undefined;
+  const arg = process.argv[index] ?? '';
+  const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : process.argv[index + 1];
+  if (value === undefined) throw new Error('--owner-name 後面請接名字。');
+  return validOwnerName(value);
+}
+
+async function askOwnerName(): Promise<string | undefined> {
+  if (!process.stdin.isTTY) return undefined;
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const answer = await rl.question(`你的名字（網頁上 comment 作者與變更紀錄用，直接按 Enter 用 ${DEFAULT_OWNER_NAME}）：`);
+    return answer.trim() === '' ? undefined : validOwnerName(answer);
+  } finally { rl.close(); }
+}
+
 try {
   requireNodeVersion();
   process.umask(0o077);
@@ -50,8 +72,15 @@ try {
     try {
       const auth = new LocalAuth(db);
       if (command === 'init') {
-        if (auth.configured()) console.log('已初始化，既有密碼、token 與資料保留。');
-        else { await auth.initialize(await readPassword()); console.log('初始化完成。請執行 npm run selfhost:token 產生 agent token，再執行 npm start。'); }
+        const flagged = ownerNameArg();
+        if (auth.configured()) {
+          if (flagged !== undefined) auth.setOwnerName(flagged);
+          console.log(`已初始化，既有密碼、token 與資料保留。擁有者名稱：${auth.ownerName() ?? DEFAULT_OWNER_NAME}。`);
+        } else {
+          const owner = flagged ?? await askOwnerName() ?? DEFAULT_OWNER_NAME;
+          await auth.initialize(await readPassword(), owner);
+          console.log(`初始化完成，擁有者名稱：${owner}。\n下一步：執行 npm start，開 ${config.origin} 登入；要讓 agent 連線時，另開終端機執行 npm run selfhost:token 產生 token。`);
+        }
       } else {
         if (!auth.configured()) throw new Error('請先執行 selfhost:init。');
         if (command === 'rotate-token') process.stdout.write(auth.rotateToken() + '\n');

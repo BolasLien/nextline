@@ -155,13 +155,13 @@ describe('comment 與 blocked by', () => {
     expect(s.api.getIssue).toHaveBeenCalledWith('NX-7');
   });
 
-  it('待驗收的票寫 comment：後端移到 In Progress（NX-221），畫面跟著換，toast「復原」走變更紀錄還原', async () => {
-    const s = setup({ events: [event(5, 'status', 'In Review', 'In Progress')], revert: () => Promise.resolve(detail({ status: 'In Review' })) });
-    s.api.getIssue.mockImplementation(() => Promise.resolve({ ...s.now(), status: 'In Progress' as const }));
+  it('待驗收的票寫 comment：後端移到 Todo（NX-280），畫面跟著換，toast「復原」走變更紀錄還原', async () => {
+    const s = setup({ events: [event(5, 'status', 'In Review', 'Todo')], revert: () => Promise.resolve(detail({ status: 'In Review' })) });
+    s.api.getIssue.mockImplementation(() => Promise.resolve({ ...s.now(), status: 'Todo' as const }));
     expect(await s.actions.comment('1.1 2.1 3.1')).toBe(true);
-    expect(s.now().status).toBe('In Progress');
+    expect(s.now().status).toBe('Todo');
     expect(s.refreshEvents).toHaveBeenCalled();
-    expect(s.toasts[0]?.message).toBe('NX-7 已交回 agent，移到「In Progress」');
+    expect(s.toasts[0]?.message).toBe('NX-7 已交回 agent，移到「Todo」');
     await s.toasts[0]?.onUndo?.();
     expect(s.api.revertIssueEvent).toHaveBeenCalledWith('NX-7', 5, actor());
     expect(s.now().status).toBe('In Review');

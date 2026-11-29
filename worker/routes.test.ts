@@ -108,6 +108,13 @@ describe('/app-api：瀏覽器帶 Access JWT', () => {
     expect((await browser('GET', '/app-api/projects', { jwt: await signJwt(keys.privateKey) })).status).toBe(200);
   });
 
+  it('登出後（NX-226）：只帶舊的 CF_Authorization cookie、Access 沒補 header → 401，不認 cookie', async () => {
+    const old = await signJwt(keys.privateKey);
+    const cookieOnly = await call('/app-api/issues', { headers: { Cookie: `CF_Authorization=${old}`, 'X-Requested-With': 'XMLHttpRequest' } });
+    expect(cookieOnly.status).toBe(401);
+    expect((await call('/', { headers: { Cookie: `CF_Authorization=${old}` } })).status).toBe(403);
+  });
+
   it('/app-api 不接受 Bearer token（token 只給 /api、/mcp）', async () => {
     const res = await call('/app-api/issues', { headers: { Authorization: `Bearer ${TOKEN}` } });
     expect(res.status).toBe(401);
@@ -148,16 +155,43 @@ describe('/app-api：寫入防 CSRF', () => {
     expect(patch.status).toBe(200);
   });
 
-  it('網頁寫 comment（你）在待驗收的票 → 移到 In Progress（NX-221）', async () => {
+  it('網頁寫 comment（你）在待驗收的票 → 移到 Todo；非待驗收、非 owner 不觸發（NX-280，更新 NX-221）', async () => {
     const jwt = await signJwt(keys.privateKey);
     await browser('POST', '/app-api/issues', { jwt, headers: sameOrigin, body: { title: '待驗收', status: 'In Review' } });
+    // agent 留言不觸發
+    await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: 'nextline agent', body: '補充' } });
+    expect((await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json<{ status: string }>()).status).toBe('In Review');
+    // 你 在網頁留言 → 移到 Todo，寫一筆變更紀錄
     const posted = await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: '你', body: '好' } });
     expect(posted.status).toBe(201);
     const issue: { status: string } = await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json();
-    expect(issue.status).toBe('In Progress');
+    expect(issue.status).toBe('Todo');
+    const events: { events: { field: string; from_value: string | null; to_value: string | null; actor: string }[] } =
+      await (await browser('GET', '/app-api/issues/NX-1/events', { jwt })).json();
+    expect(events.events.filter((e) => e.field === 'status')).toMatchObject([
+      { field: 'status', from_value: 'In Review', to_value: 'Todo', actor: '你' },
+    ]);
+    // 非 In Review 狀態留言不觸發
+    await browser('POST', '/app-api/issues', { jwt, headers: sameOrigin, body: { title: '進行中', status: 'In Progress' } });
+    await browser('POST', '/app-api/issues/NX-2/comments', { jwt, headers: sameOrigin, body: { author: '你', body: '看一下' } });
+    expect((await (await browser('GET', '/app-api/issues/NX-2', { jwt })).json<{ status: string }>()).status).toBe('In Progress');
+    // /api（非網頁）與 /app-api 統一移到 Todo（NX-287）
+    await browser('POST', '/app-api/issues', { jwt, headers: sameOrigin, body: { title: 'API 待驗收', status: 'In Review' } });
+    await call('/api/issues/NX-3/comments', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ author: 'nextline agent', body: 'agent 留言' }),
+    });
+    expect((await (await browser('GET', '/app-api/issues/NX-3', { jwt })).json<{ status: string }>()).status).toBe('In Review');
+    await call('/api/issues/NX-3/comments', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ author: '你', body: 'API 留言' }),
+    });
+    expect((await (await browser('GET', '/app-api/issues/NX-3', { jwt })).json<{ status: string }>()).status).toBe('Todo');
   });
 
-  it('GET /app-api/owner 回 OWNER_NAME；網頁用這個名字回覆待驗收的票 → In Progress（NX-244）', async () => {
+  it('GET /app-api/owner 回 OWNER_NAME；網頁用這個名字回覆待驗收的票 → Todo（NX-244／NX-280）', async () => {
     const jwt = await signJwt(keys.privateKey);
     expect(await (await browser('GET', '/app-api/owner', { jwt })).json()).toEqual({ name: '你' });
     env = { ...env, OWNER_NAME: 'Alice' };
@@ -166,7 +200,7 @@ describe('/app-api：寫入防 CSRF', () => {
     await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: 'Bolas', body: '舊名字' } });
     expect((await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json<{ status: string }>()).status).toBe('In Review');
     await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: 'Alice', body: '好' } });
-    expect((await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json<{ status: string }>()).status).toBe('In Progress');
+    expect((await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json<{ status: string }>()).status).toBe('Todo');
   });
 
   it('讀取（GET）不需要 Origin', async () => {

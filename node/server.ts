@@ -8,6 +8,7 @@ import { routeApi } from '../worker/api';
 import { isSafeMethod, isSameOrigin } from '../worker/web/csrf';
 import { LocalAuth, sessionCookie } from './auth';
 import type { Config } from './config';
+import { ownerName } from '../worker/api/owner';
 
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 const reject = (status: number, error: string) => Response.json({ error }, { status });
@@ -20,24 +21,39 @@ export function validPath(raw: string): boolean {
   } catch { return false; }
 }
 
-// Only exact configured Host/Origin. Forwarded headers never select the public origin.
-export function validIngress(req: IncomingMessage, config: Config): boolean {
-  if (req.headers.host !== new URL(config.origin).host) return false;
+// HTTP loopback 模式（NX-288）：同一個 port 的 127.0.0.1、localhost、[::1] 三種寫法都是本機，
+// 照習慣開 localhost:3000 也能登入。只認這三個名字，其他 Host（含 DNS rebinding 的網域）一律拒絕；
+// Origin 有帶時必須跟 Host 是同一個網址。HTTPS 模式仍只認設定的公開 origin。
+function loopbackOrigins(config: Config): string[] {
+  const { port } = new URL(config.origin);
+  const suffix = port === '' ? '' : `:${port}`;
+  return [...new Set([config.origin, ...['127.0.0.1', 'localhost', '[::1]'].map((host) => `http://${host}${suffix}`)])];
+}
+
+// Returns the origin this request is served under, or null to reject. Forwarded headers never select it.
+export function ingressOrigin(req: IncomingMessage, config: Config): string | null {
+  const host = req.headers.host;
+  const served = config.secure
+    ? (host === new URL(config.origin).host ? config.origin : undefined)
+    : loopbackOrigins(config).find((origin) => new URL(origin).host === host);
+  if (served === undefined) return null;
   const origin = req.headers.origin;
-  if (origin !== undefined && origin !== config.origin) return false;
+  if (origin !== undefined && origin !== served) return null;
   if (config.secure) {
     const peer = req.socket.remoteAddress?.replace(/^::ffff:/, '');
-    if (!peer || !config.trustedProxies.includes(peer)) return false;
-    if (req.headers['x-forwarded-proto'] !== 'https') return false;
-    if (req.headers['x-forwarded-host'] !== undefined && req.headers['x-forwarded-host'] !== req.headers.host) return false;
-  } else if (req.headers.forwarded || req.headers['x-forwarded-host'] || req.headers['x-forwarded-proto']) return false;
-  return true;
+    if (!peer || !config.trustedProxies.includes(peer)) return null;
+    if (req.headers['x-forwarded-proto'] !== 'https') return null;
+    if (req.headers['x-forwarded-host'] !== undefined && req.headers['x-forwarded-host'] !== req.headers.host) return null;
+  } else if (req.headers.forwarded || req.headers['x-forwarded-host'] || req.headers['x-forwarded-proto']) return null;
+  return served;
 }
 
 export function createNodeServer(config: Config, db: DatabaseSync) {
   const auth = new LocalAuth(db);
   if (!auth.configured()) throw new Error('尚未設定擁有者密碼。請先執行 npm run selfhost:init。');
   const adapter = new SqliteAdapter(db);
+  // NEXTLINE_OWNER_NAME 是選用覆寫；沒設就用 selfhost:init 存在 SQLite 的名字（NX-288）。
+  const owner = ownerName({ OWNER_NAME: config.ownerNameOverride ?? auth.ownerName() });
 
   async function staticFile(path: string): Promise<Response> {
     try {
@@ -53,7 +69,7 @@ export function createNodeServer(config: Config, db: DatabaseSync) {
     if (!['GET', 'HEAD'].includes(request.method)) return reject(405, '不支援這個方法。');
     if (/^\/assets\/[A-Za-z0-9_.-]+\.(?:js|css|woff2|svg)$/.test(url.pathname) || ['/theme-init.js', '/favicon.svg'].includes(url.pathname)) return staticFile(url.pathname);
     const login = url.pathname === '/login';
-    const known = /^\/(?:|board|issues(?:\/[^/]+)?|projects(?:\/\d+)?|me|zones|settings(?:\/[^/]+)?|sprints\/\d+|views\/[^/]+)$/.test(url.pathname);
+    const known = /^\/(?:|board|issues(?:\/[^/]+)?|projects(?:\/\d+)?|stats|me|zones|settings(?:\/[^/]+)?|sprints\/\d+|views\/[^/]+)$/.test(url.pathname);
     if (!login && !known) return reject(404, '找不到頁面。');
     if (!login && !auth.authenticated(request)) {
       return new Response(null, { status: 302, headers: { Location: `/login?returnTo=${encodeURIComponent(url.pathname + url.search)}&expired=1` } });
@@ -83,12 +99,12 @@ export function createNodeServer(config: Config, db: DatabaseSync) {
       }
       return reject(404, '找不到這個路徑。');
     }
-    return routeRequest(request, { DB: adapter, API_TOKEN_SHA256: auth.tokenHash(), OWNER_NAME: config.ownerName }, {
+    return routeRequest(request, { DB: adapter, API_TOKEN_SHA256: auth.tokenHash(), OWNER_NAME: owner }, {
       page,
       browserApi: (req, browserUrl) => {
         if (!auth.authenticated(req)) return Promise.resolve(reject(401, '登入已過期，請重新登入。'));
         if (!isSafeMethod(req.method) && !isSameOrigin(req, browserUrl)) return Promise.resolve(reject(403, '請從 Nextline 網頁送出。'));
-        return routeApi(req, adapter, browserUrl, config.ownerName);
+        return routeApi(req, adapter, browserUrl, owner);
       },
     });
   }
@@ -96,7 +112,8 @@ export function createNodeServer(config: Config, db: DatabaseSync) {
   const server = createServer((req, res) => {
     void (async () => {
       let response: Response;
-      if (!validIngress(req, config)) response = reject(403, '主機或來源不符。');
+      const origin = ingressOrigin(req, config);
+      if (origin === null) response = reject(403, config.secure ? '主機或來源不符。' : `主機或來源不符。本機請開 ${config.origin}。`);
       else if (!validPath(req.url ?? '')) response = reject(400, '路徑格式不正確。');
       else {
         const chunks: Buffer[] = [];
@@ -111,7 +128,7 @@ export function createNodeServer(config: Config, db: DatabaseSync) {
         for (const [key, value] of Object.entries(req.headers)) if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(', ') : value);
         const method = req.method ?? 'GET';
         const body = Buffer.concat(chunks);
-        response = await handle(new Request(config.origin + (req.url ?? '/'), { method, headers, ...(!['GET', 'HEAD'].includes(method) ? { body: new Uint8Array(body) } : {}) }));
+        response = await handle(new Request(origin + (req.url ?? '/'), { method, headers, ...(!['GET', 'HEAD'].includes(method) ? { body: new Uint8Array(body) } : {}) }));
       }
       response.headers.set('Cache-Control', 'no-store');
       response.headers.set('X-Content-Type-Options', 'nosniff');

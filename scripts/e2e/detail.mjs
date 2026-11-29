@@ -342,30 +342,30 @@ try {
   await peek.getByRole('textbox', { name: '回覆' }).fill('   ');
   step('回覆：只打空白也不能送', await replyBtn.isDisabled());
 
-  // 12. 回覆：author 是網頁上的人（預設「你」），票交回 agent（In Progress，NX-221），狀態之後交給 agent
+  // 12. 回覆：author 是網頁上的人（預設「你」），票交回 agent（Todo，NX-280），狀態之後交給 agent
   await peek.getByRole('textbox', { name: '回覆' }).fill('toast 在手機上擋到底部分頁列，往上移一點');
   await replyBtn.click();
-  await waitIssue(d.r1.identifier, (i) => i.status === 'In Progress', '回覆寫進 API');
+  await waitIssue(d.r1.identifier, (i) => i.status === 'Todo', '回覆寫進 API');
   const rc = (await api('GET', `/issues/${d.r1.identifier}/comments`)).comments;
-  await inCol(d.r1, 'in-progress').waitFor({ timeout: 3000 });
-  step('回覆：comment 原文寫進去（作者「你」），狀態回 In Progress，看板跟著移', rc.at(-1).author === '你' && rc.at(-1).body === 'toast 在手機上擋到底部分頁列，往上移一點');
-  const rjEvents = (await api('GET', `/issues/${d.r1.identifier}/events`)).events.filter((e) => e.from_value === 'In Review' && e.to_value === 'In Progress');
+  await inCol(d.r1, 'todo').waitFor({ timeout: 3000 });
+  step('回覆：comment 原文寫進去（作者「你」），狀態移到 Todo，看板跟著移', rc.at(-1).author === '你' && rc.at(-1).body === 'toast 在手機上擋到底部分頁列，往上移一點');
+  const rjEvents = (await api('GET', `/issues/${d.r1.identifier}/events`)).events.filter((e) => e.from_value === 'In Review' && e.to_value === 'Todo');
   const rjToast = page.locator('.nl-toast', { hasText: `${d.r1.identifier} 已交回 agent` });
-  step('回覆（NX-221）：變更紀錄只有一筆「In Review → In Progress」，toast 附復原；「等你回覆」收起、comment 區輸入框回來', rjEvents.length === 1 && (await rjToast.getByRole('button', { name: '復原' }).count()) === 1 && (await reply.count()) === 0 && (await peek.locator('.cmt-form').count()) === 1, { events: rjEvents.length });
+  step('回覆（NX-280）：變更紀錄只有一筆「In Review → Todo」，toast 附復原；「等你回覆」收起、comment 區輸入框回來', rjEvents.length === 1 && (await rjToast.getByRole('button', { name: '復原' }).count()) === 1 && (await reply.count()) === 0 && (await peek.locator('.cmt-form').count()) === 1, { events: rjEvents.length });
   await dismissToasts(page);
 
-  // 12b. 在回覆框按 ⌘↵ 送出 → 票自動交回 agent（In Progress），可復原（NX-221）
+  // 12b. 在回覆框按 ⌘↵ 送出 → 票自動交回 agent（Todo），可復原（NX-280）
   await card(d.r2).locator('.hit').click();
   await page.waitForURL(`**/?peek=${d.r2.identifier}`);
   await peek.locator('.nl-review').waitFor();
   await peek.getByRole('textbox', { name: '回覆' }).fill('1.1 2.1 3.1');
   await page.keyboard.press('ControlOrMeta+Enter');
-  await waitIssue(d.r2.identifier, (i) => i.status === 'In Progress', '回覆後移到 In Progress');
-  await inCol(d.r2, 'in-progress').waitFor({ timeout: 3000 });
+  await waitIssue(d.r2.identifier, (i) => i.status === 'Todo', '回覆後移到 Todo');
+  await inCol(d.r2, 'todo').waitFor({ timeout: 3000 });
   const handToast = page.locator('.nl-toast', { hasText: `${d.r2.identifier} 已交回 agent` });
   await handToast.waitFor();
   const hEvents = (await api('GET', `/issues/${d.r2.identifier}/events`)).events.filter((e) => e.field === 'status');
-  step('待驗收回覆（NX-221）：API 變 In Progress、看板卡片移欄、「等你回覆」消失、變更紀錄一筆（你）、toast 附復原',
+  step('待驗收回覆（NX-280）：API 變 Todo、看板卡片移欄、「等你回覆」消失、變更紀錄一筆（你）、toast 附復原',
     (await peek.locator('.nl-review').count()) === 0 && hEvents.length === 1 && hEvents[0].actor === '你' && hEvents[0].from_value === 'In Review' && (await handToast.getByRole('button', { name: '復原' }).count()) === 1,
     { events: hEvents.map((e) => [e.from_value, e.to_value, e.actor]) });
   await page.screenshot({ path: join(outDir, 'peek-1280-light-handback.png') });
@@ -453,10 +453,10 @@ try {
     if (scheme === 'light') {
       await mp.getByRole('textbox', { name: '回覆' }).fill('可以');
       await mp.locator('.nl-review').getByRole('button', { name: /^回覆/ }).tap();
-      await waitIssue(d.r2.identifier, (i) => i.status === 'In Progress', '手機回覆');
+      await waitIssue(d.r2.identifier, (i) => i.status === 'Todo', '手機回覆');
       const t = mp.locator('.nl-toast', { hasText: `${d.r2.identifier} 已交回 agent` });
       await t.waitFor();
-      step('手機：回覆 → API 改成 In Progress、「等你回覆」收起', (await mp.locator('.nl-review').count()) === 0);
+      step('手機：回覆 → API 改成 Todo、「等你回覆」收起', (await mp.locator('.nl-review').count()) === 0);
       await t.getByRole('button', { name: '復原' }).tap();
       await waitIssue(d.r2.identifier, (i) => i.status === 'In Review', '手機復原');
       await mp.locator('.nl-review').waitFor();

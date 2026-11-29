@@ -8,6 +8,8 @@ export const AUTH_SCHEMA = `
 CREATE TABLE IF NOT EXISTS local_owner (id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL, token_hash TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS local_sessions (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS local_login_limit (id INTEGER PRIMARY KEY CHECK(id=1), attempts INTEGER NOT NULL, reset_at INTEGER NOT NULL);
+-- NX-288：selfhost:init 問到的擁有者名稱等本機設定（key＝owner_name）。
+CREATE TABLE IF NOT EXISTS local_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 export function migrationFiles(config: Config) {

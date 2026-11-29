@@ -1,5 +1,6 @@
 // 首頁看板（NX-153）：全部沒做完的票分在 Todo、In Progress、待驗收、Done（最近 7 天）四欄；
 // Backlog、Canceled 收在標題列只顯示張數，點了展開，拖曳時當放置區。
+// 一張票都沒有時也畫四欄骨架，空欄說明之後會放什麼（NX-286）。
 // 拖拉換欄或調順序（dnd-kit，鍵盤也能搬），樂觀更新，失敗退回並出錯誤 toast；換欄後 toast「復原」（Cmd/Ctrl+Z 也行）。
 // 手機一次看一欄（分頁切換），不拖拉，用卡片選單「移到…」。
 // 點卡片：桌面開右側預覽（?peek=NX-n），手機直接進整頁。票詳細改了什麼，透過 issueSync 馬上反映在看板上（反過來也一樣）。
@@ -151,22 +152,10 @@ export function BoardPage({ project = null }: { project?: number | null }) {
       </div>
     );
   }
-  if (board.issues.length === 0) {
-    return (
-      <>
-        <PageHeader title="看板">{!isMobile && <NewIssueButton />}</PageHeader>
-        <div className="view">
-          <EmptyState icon="board" title="沒有票">
-            按 C 建立票。
-          </EmptyState>
-        </div>
-      </>
-    );
-  }
-
   return (
     <Board
       embedded={embedded}
+      firstRun={board.issues.length === 0}
       issues={board.issues}
       setIssues={board.setIssues}
       hold={board.hold}
@@ -198,8 +187,10 @@ export function BoardPage({ project = null }: { project?: number | null }) {
   );
 }
 
-function Board({ embedded, issues, setIssues, hold, projects, regionLabel, isMobile, mobileCol, setMobileCol, peek, openIssue }: {
+function Board({ embedded, firstRun, issues, setIssues, hold, projects, regionLabel, isMobile, mobileCol, setMobileCol, peek, openIssue }: {
   embedded: boolean;
+  // 全新的看板（一張票都沒有）：照樣畫四欄骨架，空欄改成說明這一欄之後會放什麼（NX-286）
+  firstRun: boolean;
   issues: Issue[];
   setIssues: ReturnType<typeof useBoardData>['setIssues'];
   hold: () => () => void;
@@ -464,7 +455,7 @@ function Board({ embedded, issues, setIssues, hold, projects, regionLabel, isMob
       foldable={!isMobile && (FOLDED_COLUMNS as readonly IssueStatus[]).includes(s)}
       onFold={() => { setExpanded((e) => { const n = new Set(e); n.delete(s); return n; }); }}
       onNew={() => { newIssue({ status: s }); }}
-      emptyText={isMobile ? '這一欄沒有票。' : s === 'In Review' ? 'agent 完成的票顯示在這裡。' : '拖曳票到這裡。'}
+      emptyText={columnEmptyText(s, isMobile, firstRun)}
     >
       {listOf(s).map((issue) => (
         <BoardCard
@@ -622,6 +613,24 @@ function DragWatchdog({ dragging, onLost }: { dragging: boolean; onLost: () => v
     if (lost) onLostRef.current();
   }, [lost]);
   return null;
+}
+
+// 空欄的提示。一張票都沒有時（全新的資料庫）說明每一欄之後會放什麼、怎麼開第一張票（NX-286）；
+// 有票之後維持原本的「拖曳票到這裡」。
+const FIRST_RUN_EMPTY: Partial<Record<IssueStatus, string>> = {
+  'In Progress': '正在處理的票放在這裡。',
+  'In Review': '等待確認結果或回覆修改的票放在這裡。',
+  Done: '結案的票會保留最近 7 天。',
+};
+
+export function columnEmptyText(status: IssueStatus, isMobile: boolean, firstRun: boolean): string {
+  if (firstRun) {
+    if (status === 'Todo') return isMobile ? '點右下角「＋」建立票。' : '按 C 建立票。';
+    const text = FIRST_RUN_EMPTY[status];
+    if (text !== undefined) return text;
+  }
+  if (isMobile) return '這一欄沒有票。';
+  return status === 'In Review' ? 'agent 完成的票顯示在這裡。' : '拖曳票到這裡。';
 }
 
 // 看板頁頂端的主要按鈕（一個畫面最多一顆主要按鈕）；手機用右下角的 FAB。

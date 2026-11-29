@@ -174,7 +174,7 @@ export function MergeProjectDialog({ project, onClose, onMerged }: {
           )}
           <div className="merge-warn" role="note">
             <Icon name="alert" size="sm" />
-            <span>合併後「{project.name}」會被移除且無法復原；底下的票會全部移到目標 Project，原本的更新時間不受影響。</span>
+            <span>合併後「{project.name}」會被移除且無法復原；底下的票會全部移到目標 Project，原本的更新時間與數據統計不受影響。</span>
           </div>
           {error !== null && (
             <p className="nl-error" role="alert">

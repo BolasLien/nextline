@@ -23,13 +23,27 @@ describe('App shell', () => {
   it('桌面側欄：搜尋、開票、等你、看板、全部的票、Project、外觀；三區、Sprint、「我的 view」拿掉了（NX-160）', () => {
     const html = render('/');
     const t = text(html);
-    for (const label of ['搜尋', '建立票', '等你', '看板', '全部的票', 'Project', '全部 Project', '外觀', '跟系統', '淺色', '深色']) {
+    for (const label of ['搜尋', '建立票', '等你', '看板', '全部的票', '數據', 'Project', '全部 Project', '外觀', '跟系統', '淺色', '深色']) {
       expect(t, label).toContain(label);
     }
     for (const gone of ['三區', 'Sprint', '我的 view', 'Agent 工作中']) expect(t, gone).not.toContain(gone);
     expect(html).not.toContain('href="/zones"');
     expect(html).not.toContain('href="/sprints');
     expect(html).toContain('aria-label="主要"');
+  });
+
+  it('「連線與設定」：側欄有入口，/settings 是唯讀資訊頁，不是「設定尚未完成」空頁（NX-286）', () => {
+    expect(render('/')).toContain('href="/settings"');
+    for (const path of ['/settings', '/settings/connect']) {
+      const t = text(render(path));
+      expect(t, path).toContain('連線與設定');
+      expect(t, path).toContain('目前執行環境');
+      expect(t, path).toContain('擁有者名稱');
+      expect(t, path).toContain('MCP 網址');
+      expect(t, path).toContain('REST API 網址');
+      expect(t, path).toContain('claude mcp add');
+      expect(t, path).not.toContain('尚未完成');
+    }
   });
 
   it('手機分頁列五格＋開票 FAB', () => {
@@ -67,13 +81,40 @@ describe('App shell', () => {
     expect(text(render('/projects/abc'))).toContain('找不到這個 Project');
   });
 
-  it('看板、全部的票先顯示載入中', () => {
+  it('看板、全部的票、數據頁先顯示載入中', () => {
     expect(render('/')).toContain('aria-label="看板載入中"');
     expect(render('/issues')).toContain('aria-label="全部的票載入中"');
+    const stats = render('/stats');
+    expect(stats).toContain('aria-label="數據載入中"');
+    expect(stats).toContain('class="nl-nav-item" aria-current="page" href="/stats"');
   });
 
   it('外觀切換標出目前的選擇', () => {
     expect(render('/')).toMatch(/aria-pressed="true"[^>]*>跟系統/);
+  });
+
+  it('Access 登入（正式站）的側欄與手機「更多」都有登出，連到 Access 的登出網址（NX-226）', () => {
+    const html = render('/');
+    const links = html.match(/<a[^>]*href="\/cdn-cgi\/access\/logout"[^>]*>登出<\/a>/g) ?? [];
+    expect(links.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('桌面側欄左下只有齒輪＋Settings，「連線與設定」、外觀、登出收在展開區，預設收合（NX-286）', () => {
+    const html = render('/');
+    const navStart = html.indexOf('aria-label="主要"');
+    const side = html.slice(navStart, html.indexOf('</nav>', navStart));
+    const toggle = /<button[^>]*class="nl-nav-item nl-settings-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="([^"]+)"[^>]*>(.*?)<\/button>/.exec(side);
+    expect(toggle).not.toBeNull();
+    expect(text(toggle?.[2] ?? '').trim()).toBe('Settings');
+    const panelId = toggle?.[1] ?? '';
+    expect(side).toMatch(new RegExp(`<div class="nl-settings-panel" id="${panelId}" hidden=""`));
+    // 按鈕在展開區前面（Tab 順序）；展開區照原型：連線與設定 → 外觀 → 登出
+    const order = ['nl-settings-toggle', `id="${panelId}"`, 'href="/settings"', '外觀', '/cdn-cgi/access/logout'].map((k) => side.indexOf(k));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((x, y) => x - y)).toEqual(order);
+    // 展開區外面不再有第二個「連線與設定」、外觀或登出
+    const outside = side.slice(0, side.indexOf('class="nl-settings"'));
+    for (const gone of ['href="/settings"', '外觀', '登出']) expect(outside, gone).not.toContain(gone);
   });
 
   it('不存在的網址顯示找不到', () => {

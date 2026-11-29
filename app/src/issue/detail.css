@@ -303,6 +303,11 @@
   align-items: flex-start;
   min-width: 0;
 }
+.nl-review .who .done-top {
+  margin-left: auto;
+  flex: none;
+  white-space: nowrap;
+}
 .nl-review .who-text {
   min-width: 0;
   flex: 1;

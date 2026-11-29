@@ -93,6 +93,7 @@ export function buildItems({ issues, projects, active, theme }: {
     page('看板', '/', 'board', 'board kanban home 首頁', 'G B'),
     page('全部的票', '/issues', 'list', 'issues list all 列表', 'G I'),
     page('等你', WAITING_PATH, 'inbox', 'me waiting inbox review 等我 待驗收', 'G M'),
+    page('數據', '/stats', 'stats', 'stats analytics 統計 報表 棋盤格'),
     page('全部 Project', '/projects', 'folder', 'projects'),
     ...projects.map((p) => page(`Project：${p.name}`, `/projects/${String(p.id)}`, 'folder', 'project')),
   );

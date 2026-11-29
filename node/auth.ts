@@ -19,15 +19,47 @@ export async function passwordHash(password: string): Promise<string> {
   return `scrypt$131072$8$1$${salt}$${(await derive(password, salt)).toString('hex')}`;
 }
 
+// 擁有者名稱會出現在 comment 作者與變更紀錄，跟 agent 名稱同一種文字：1–64 字、不含控制字元。
+export function validOwnerName(owner: string): string {
+  const name = owner.trim();
+  // eslint-disable-next-line no-control-regex
+  if (name === '' || Array.from(name).length > 64 || /[\u0000-\u001f\u007f]/.test(name)) throw new Error('擁有者名稱請使用 1–64 個字，不含換行等控制字元。');
+  return name;
+}
+
 export class LocalAuth {
   constructor(private readonly db: DatabaseSync) {}
 
   configured(): boolean { return this.db.prepare('SELECT id FROM local_owner WHERE id=1').get() !== undefined; }
 
-  async initialize(password: string): Promise<boolean> {
+  async initialize(password: string, owner?: string): Promise<boolean> {
     if (this.configured()) return false;
+    const name = owner === undefined ? undefined : validOwnerName(owner);
     const hash = await passwordHash(password);
-    return this.db.prepare('INSERT OR IGNORE INTO local_owner (id,password_hash) VALUES (1,?)').run(hash).changes > 0;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const created = this.db.prepare('INSERT OR IGNORE INTO local_owner (id,password_hash) VALUES (1,?)').run(hash).changes > 0;
+      if (created && name !== undefined) this.writeOwnerName(name);
+      this.db.exec('COMMIT');
+      return created;
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+  }
+
+  // NX-288：selfhost:init 存的擁有者名稱。舊資料庫還沒重跑 init 時沒有 local_settings，當作沒設定。
+  ownerName(): string | undefined {
+    if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_settings'").get() === undefined) return undefined;
+    const row = this.db.prepare("SELECT value FROM local_settings WHERE key='owner_name'").get();
+    return row === undefined ? undefined : String(row.value);
+  }
+
+  setOwnerName(owner: string): string {
+    const name = validOwnerName(owner);
+    this.writeOwnerName(name);
+    return name;
+  }
+
+  private writeOwnerName(name: string): void {
+    this.db.prepare("INSERT INTO local_settings (key,value) VALUES ('owner_name',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(name);
   }
 
   async resetPassword(password: string): Promise<void> {

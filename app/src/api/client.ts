@@ -27,6 +27,8 @@ import type {
   Sprint,
   SprintCreate,
   SprintUpdate,
+  StatsRange,
+  StatsResponse,
 } from './types';
 
 export const APP_API_BASE = '/app-api';
@@ -178,6 +180,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
     getSprint: (id: number) => request<Sprint>('GET', `/sprints/${seg(id)}`),
     createSprint: (body: SprintCreate) => request<Sprint>('POST', '/sprints', { body }),
     updateSprint: (id: number, body: SprintUpdate) => request<Sprint>('PATCH', `/sprints/${seg(id)}`, { body }),
+
+    // 數據統計（NX-273）
+    getStats: (q: { range?: StatsRange; tz_offset?: number } = {}) =>
+      request<StatsResponse>('GET', '/stats', { query: { range: q.range, tz_offset: q.tz_offset } }),
   };
 }
 

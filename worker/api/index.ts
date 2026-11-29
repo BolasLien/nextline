@@ -21,6 +21,7 @@ import {
 import { DEFAULT_OWNER_NAME, ownerName } from './owner';
 import { createProject, getProject, listProjects, mergeProject, updateProject } from './projects';
 import { createSprint, getSprint, listSprints, updateSprint } from './sprints';
+import { getStats } from './stats';
 
 export interface ApiEnv {
   DB: Database;
@@ -45,8 +46,13 @@ export async function handleApi(request: Request, env: ApiEnv, url: URL): Promis
 
 // 驗證過後的路由，/api（token）與 /app-api（瀏覽器的 Access JWT，見 ./browser.ts）共用同一套。
 // 路徑的第一段（api 或 app-api）在 match 裡略過，所以兩邊的子路徑完全相同。
-// owner 是「人」的名字（./owner.ts）：待驗收的票只有他寫 comment 會交回 agent，GET /owner 回給前端。
-export async function routeApi(request: Request, db: Database, url: URL, owner: string = DEFAULT_OWNER_NAME): Promise<Response> {
+// owner 是「人」的名字（./owner.ts）：待驗收的票只有他寫 comment 會交回 Todo（NX-287），GET /owner 回給前端。
+export async function routeApi(
+  request: Request,
+  db: Database,
+  url: URL,
+  owner: string = DEFAULT_OWNER_NAME,
+): Promise<Response> {
   try {
     const routes = match(request, db, url, owner);
     if (routes === null) return errorResponse(404, '找不到這個 API 路徑');
@@ -65,7 +71,12 @@ export async function routeApi(request: Request, db: Database, url: URL, owner: 
   }
 }
 
-function match(request: Request, db: Database, url: URL, owner: string): Routes | null {
+function match(
+  request: Request,
+  db: Database,
+  url: URL,
+  owner: string,
+): Routes | null {
   const parts = url.pathname
     .replace(/\/+$/, '')
     .split('/')
@@ -127,6 +138,9 @@ function match(request: Request, db: Database, url: URL, owner: string): Routes 
         GET: async () => Response.json(await getSprint(db, parseId(id, ' Sprint'))),
         PATCH: () => updateSprint(db, parseId(id, ' Sprint'), request),
       };
+    case 'stats':
+      if (id !== undefined) return null;
+      return { GET: () => getStats(db, url, owner) };
     default:
       return null;
   }

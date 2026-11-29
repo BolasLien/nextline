@@ -1,10 +1,9 @@
 // 桌面側欄（components.md 第 10 節）。寬度 < 760 時隱藏，改用底部分頁列。
 import { useWaitingCount } from '../issues/OpenIssuesProvider';
-import { ThemeSwitch } from '../theme/ThemeSwitch';
 import { Icon, Logo } from '../ui/Icon';
 import { useShellActions } from './actions';
 import { NavItem, ProjectSection, WAITING_PATH } from './NavSections';
-import { LogoutButton } from '../auth/Login';
+import { SettingsMenu } from './SettingsMenu';
 
 export function Sidebar() {
   const { openSearch, newIssue } = useShellActions();
@@ -36,15 +35,12 @@ export function Sidebar() {
       <NavItem to="/issues" icon="list">
         全部的票
       </NavItem>
+      <NavItem to="/stats" icon="stats">
+        數據
+      </NavItem>
       <ProjectSection />
       <div className="grow" />
-      <LogoutButton />
-      <div className="theme">
-        <span className="lbl">
-          外觀
-        </span>
-        <ThemeSwitch />
-      </div>
+      <SettingsMenu />
     </nav>
   );
 }

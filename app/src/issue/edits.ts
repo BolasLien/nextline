@@ -4,7 +4,7 @@
 // - 欄位編輯用樂觀更新：先改畫面，API 成功換成 API 回的票並出 toast「復原」；
 //   失敗把票改回原本、出錯誤 toast（附「重試」）。
 // - 「復原」和變更紀錄的「還原」是同一套：找到那一筆變更，用 revert API 改回去（變更紀錄標「已還原」）。
-// - 待驗收的票只有回覆（NX-239，沒有通過／退回）：寫 comment 後端直接移到 In Progress（NX-221）；畫面跟著換，toast 附「復原」。
+// - 待驗收的票頂端有「✓ 標為 Done」與「回覆並退回」（NX-287）：寫 comment 後端統一移回 Todo；畫面跟著換，toast 附「復原」。
 // - 還原遇到 409（已經還原過、之後又改過、值已經不一樣），toast 說明 API 給的原因。
 // - 封存／取消封存（NX-160，不做永久刪除）：同樣先改畫面、toast 附「復原」，復原走同一套 revert。
 import { ApiError, type ApiClient } from '../api/client';
@@ -225,7 +225,7 @@ export function createEditActions(deps: EditDeps) {
   }
 
   // 送 comment 並重抓票（最新的「下一步」可能變了）。
-  // 待驗收的票寫 comment，後端會把票移到 In Progress（NX-221）；回傳移動前的票，讓呼叫端出可復原的 toast。
+  // 待驗收的票寫 comment，後端會把票移到 Todo（NX-280）；回傳移動前的票，讓呼叫端出可復原的 toast。
   async function postComment(text: string): Promise<{ ok: false } | { ok: true; handedBack: IssueDetail | null }> {
     const original = get();
     try {
@@ -236,7 +236,7 @@ export function createEditActions(deps: EditDeps) {
       } catch {
         // comment 已經存好；下一步晚一點重抓再更新
       }
-      const handedBack = original.status === 'In Review' && get().status === 'In Progress';
+      const handedBack = original.status === 'In Review' && get().status === 'Todo';
       if (handedBack) refreshEvents();
       return { ok: true, handedBack: handedBack ? original : null };
     } catch (e) {
@@ -253,7 +253,7 @@ export function createEditActions(deps: EditDeps) {
     if (!res.ok) return false;
     const from = res.handedBack;
     if (from !== null) {
-      toast({ message: `${from.identifier} 已交回 agent，移到「${STATUS_LABEL['In Progress']}」`, onUndo: () => undoField({ status: 'In Progress' }, from) });
+      toast({ message: `${from.identifier} 已交回 agent，移到「${STATUS_LABEL['Todo']}」`, onUndo: () => undoField({ status: 'Todo' }, from) });
     }
     return true;
   }

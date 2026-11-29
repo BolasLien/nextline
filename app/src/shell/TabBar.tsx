@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { ThemeSwitch } from '../theme/ThemeSwitch';
 import { Icon } from '../ui/Icon';
 import { useShellActions } from './actions';
-import { ProjectSection, useIsCurrent, WAITING_PATH } from './NavSections';
+import { NavItem, ProjectSection, useIsCurrent, WAITING_PATH } from './NavSections';
 import { LogoutButton } from '../auth/Login';
 
 export function TabBar() {
@@ -86,6 +86,12 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
             <Icon name="x" />
           </button>
         </div>
+        <NavItem to="/stats" icon="stats" onNavigate={onClose}>
+          數據
+        </NavItem>
+        <NavItem to="/settings" icon="settings" onNavigate={onClose}>
+          連線與設定
+        </NavItem>
         <ProjectSection onNavigate={onClose} />
         <LogoutButton />
         <div className="nl-nav-group">外觀</div>

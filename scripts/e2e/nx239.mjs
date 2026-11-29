@@ -7,7 +7,7 @@
 //      按鈕變「收合」，再點可收合回約 240px；手機 375 預設限高時回覆框仍在第一屏
 //   4. 無 comment：退回顯示預設提示，不出現 .rv-ctx
 //   5. 已有較新 comment：頂端只顯示最新一則 comment，不顯示舊則
-//   6. 手機回覆：comment 作者「你」、原文照存，票移到 In Progress，toast 可復原
+//   6. 手機回覆：comment 作者「你」、原文照存，票移到 Todo（NX-280），toast 可復原
 //   7. 1280（預覽、整頁）／375 × 淺色／深色截圖，量測沒有橫向捲動
 // 用法（repo 根目錄）：
 //   PLAYWRIGHT_MODULE=<playwright 套件的 index.mjs> [CHROMIUM_PATH=<chromium>] [E2E_PORT=8800] node scripts/e2e/nx239.mjs
@@ -168,8 +168,15 @@ async function checkReply(scope, label) {
   const bar = scope.locator('.nl-review');
   await bar.waitFor();
   const text = (await bar.textContent()) ?? '';
-  step(`${label}：頂端是「等你回覆」＋回覆框，沒有通過／退回`, text.includes('等你回覆') && (await bar.getByRole('textbox', { name: '回覆' }).count()) === 1
-    && (await scope.getByRole('button', { name: /^通過/ }).count()) === 0 && (await scope.getByRole('button', { name: /^退回/ }).count()) === 0);
+  const box = bar.getByRole('textbox', { name: '回覆' });
+  const placeholder = (await box.getAttribute('placeholder')) ?? '';
+  step(`${label}：頂端是「等你回覆」＋「標為 Done」＋「回覆並退回」，沒有通過／退回`, text.includes('等你回覆')
+    && (await box.count()) === 1
+    && placeholder.includes('要改什麼寫這裡，送出後退回 Todo 給 agent')
+    && (await bar.getByRole('button', { name: /標為 Done/ }).count()) === 1
+    && (await bar.getByRole('button', { name: /^回覆並退回/ }).count()) === 1
+    && (await scope.getByRole('button', { name: /^通過/ }).count()) === 0
+    && (await scope.getByRole('button', { name: /^退回/ }).count()) === 0, { placeholder });
   step(`${label}：comment 區沒有第二個輸入框`, (await scope.locator('.cmt-form').count()) === 0);
   return text;
 }
@@ -260,6 +267,28 @@ try {
     const updText = (await peek.locator('.nl-review').textContent()) ?? '';
     step(`1280 ${scheme} 最新 comment：只顯示最新一則，不顯示舊則`,
       updText.includes('補一張最新截圖') && !updText.includes('舊問題要不要處理'));
+
+    // 6. 桌面「✓ 標為 Done」（只在淺色測一次）：有回覆草稿時不送出草稿、不誤觸發退回，狀態切為 Done 並可復原
+    if (scheme === 'light') {
+      const beforeComments = (await api('GET', `/issues/${d.updated.identifier}/comments`)).comments.length;
+      await peek.getByRole('textbox', { name: '回覆' }).fill('這段草稿不該被送出');
+      await peek.locator('.nl-review').getByRole('button', { name: /標為 Done/ }).click();
+      await waitIssue(d.updated.identifier, (i) => i.status === 'Done', '桌面標為 Done');
+      const doneToast = page.locator('.nl-toast', { hasText: `${d.updated.identifier} 已完成` });
+      await doneToast.waitFor();
+      const afterComments = (await api('GET', `/issues/${d.updated.identifier}/comments`)).comments.length;
+      const doneEvents = (await api('GET', `/issues/${d.updated.identifier}/events`)).events.filter((e) => e.field === 'status');
+      step('1280 標為 Done：狀態切為 Done、未送出回覆草稿、未觸發退回 Todo、toast 附復原',
+        afterComments === beforeComments
+        && doneEvents.length === 1 && doneEvents[0].from_value === 'In Review' && doneEvents[0].to_value === 'Done'
+        && (await peek.locator('.nl-review').count()) === 0
+        && (await doneToast.getByRole('button', { name: '復原' }).count()) === 1,
+        { beforeComments, afterComments, doneEvents });
+      await doneToast.getByRole('button', { name: '復原' }).click();
+      await waitIssue(d.updated.identifier, (i) => i.status === 'In Review', '桌面標為 Done 後復原');
+      step('1280 標為 Done 後復原：回到待驗收', (await peek.locator('.nl-review').count()) === 1);
+    }
+
     step(`1280 ${scheme} 沒有頁面錯誤`, errors.length === 0, { errors });
     await ctx.close();
   }
@@ -287,13 +316,27 @@ try {
       await mp.screenshot({ path: join(outDir, `e2e-${key}-page-375-${scheme}.png`) });
     }
     if (scheme === 'light') {
+      // 375 標為 Done：輸入草稿不送出、不誤觸發退回、可復原
+      const beforeComments = (await api('GET', `/issues/${d.long.identifier}/comments`)).comments.length;
+      await mp.getByRole('textbox', { name: '回覆' }).fill('手機草稿不送出');
+      await mp.locator('.nl-review').getByRole('button', { name: /標為 Done/ }).tap();
+      await waitIssue(d.long.identifier, (i) => i.status === 'Done', '手機標為 Done');
+      const doneToast = mp.locator('.nl-toast', { hasText: `${d.long.identifier} 已完成` });
+      await doneToast.waitFor();
+      const afterComments = (await api('GET', `/issues/${d.long.identifier}/comments`)).comments.length;
+      step('375 標為 Done：狀態切為 Done、未送出草稿、「等你回覆」收起、toast 附復原',
+        afterComments === beforeComments && (await mp.locator('.nl-review').count()) === 0 && (await doneToast.getByRole('button', { name: '復原' }).count()) === 1);
+      await doneToast.getByRole('button', { name: '復原' }).tap();
+      await waitIssue(d.long.identifier, (i) => i.status === 'In Review', '手機標為 Done 後復原');
+      await mp.locator('.nl-review').waitFor();
+
       await mp.getByRole('textbox', { name: '回覆' }).fill('選 1');
-      await mp.locator('.nl-review').getByRole('button', { name: /^回覆/ }).tap();
-      await waitIssue(d.long.identifier, (i) => i.status === 'In Progress', '回覆後移到 In Progress');
+      await mp.locator('.nl-review').getByRole('button', { name: /^回覆並退回/ }).tap();
+      await waitIssue(d.long.identifier, (i) => i.status === 'Todo', '回覆後移到 Todo');
       const toast = mp.locator('.nl-toast', { hasText: `${d.long.identifier} 已交回 agent` });
       await toast.waitFor();
       const cs = (await api('GET', `/issues/${d.long.identifier}/comments`)).comments;
-      step('375 回覆：comment 作者「你」、原文照存，票移到 In Progress，「等你回覆」收起、toast 附復原',
+      step('375 回覆並退回：comment 作者「你」、原文照存，票移到 Todo，「等你回覆」收起、toast 附復原',
         cs.at(-1).author === '你' && cs.at(-1).body === '選 1' && (await mp.locator('.nl-review').count()) === 0 && (await toast.getByRole('button', { name: '復原' }).count()) === 1);
       await mp.screenshot({ path: join(outDir, 'e2e-replied-375-light.png') });
       await toast.getByRole('button', { name: '復原' }).tap();

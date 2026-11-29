@@ -1,6 +1,6 @@
 // 票詳細：右側預覽面板（layout="peek"）與整頁 /issues/NX-n（layout="page"）共用。
 // 版面與互動照 早期設計原型（未收進公開版） 的 renderPeek／renderDetailPage、components.md 第 14 節：
-//   標題列 → 「等你回覆」（只在待驗收：最新一則 comment 完整 Markdown，長文限高 240px 可展開＋回覆框）→ 狀態／Project／票號 → 標題（就地編輯）→ 最新的下一步（待驗收時不顯示）→ 描述（Markdown）
+//   標題列 → 「等你回覆」（只在待驗收：右上角「✓ 標為 Done」＋最新一則 comment 完整 Markdown，長文限高 240px 可展開＋回覆框「回覆並退回」，NX-239／NX-256／NX-287）→ 狀態／Project／票號 → 標題（就地編輯）→ 最新的下一步（待驗收時不顯示，NX-161）→ 描述（Markdown）
 //   → 欄位（狀態、Project、到期日、blocked by；整頁放右欄。產品不放 Sprint，NX-160）→ 變更紀錄（每筆可還原）→ comment。
 // 負責人、代做 agent、session 是階段二，這裡不做。
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -275,16 +275,18 @@ function DetailBody({ data, actions, layout, links, headingId, onClose }: {
   );
 }
 
-// ---- 等你回覆 ----
-// 待驗收的票頂端直接完整渲染最新一則 comment（含作者與時間），超過 240px 預設限高＋漸層收尾＋展開全文／收合；
+// ---- 等你回覆（NX-239／NX-256／NX-287）----
+// 待驗收的票頂端右上角提供「✓ 標為 Done」（直接改狀態為 Done，不送出回覆草稿、不觸發退回），
+// 並直接完整渲染最新一則 comment（含作者與時間），超過 240px 預設限高＋漸層收尾＋展開全文／收合；
 // 沒有 comment 時退回顯示 issue.next_step 或預設提示。
-// 回覆的 author 是設定的人名（預設「你」），後端把票移到 In Progress，之後的狀態交給 agent。
+// 回覆的 author 是設定的人名（預設「你」），後端統一將票移回 Todo（NX-287），由 agent 接續處理。
 
 const REVIEW_CLAMP_PX = 240;
 
 function ReplyBar({ issue, latest, actions }: { issue: IssueDetail; latest: Comment | null; actions: EditActions }) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [markingDone, setMarkingDone] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const ctxRef = useRef<HTMLDivElement>(null);
@@ -312,11 +314,18 @@ function ReplyBar({ issue, latest, actions }: { issue: IssueDetail; latest: Comm
   }, [latestId, latestBody]);
 
   async function send() {
-    if (sending || draft.trim() === '') return;
+    if (sending || markingDone || draft.trim() === '') return;
     setSending(true);
     const ok = await actions.comment(draft);
     setSending(false);
     if (ok) setDraft('');
+  }
+
+  async function markDone() {
+    if (markingDone || sending) return;
+    setMarkingDone(true);
+    await actions.edit({ status: 'Done' }, `${issue.identifier} 已完成`);
+    setMarkingDone(false);
   }
 
   const clamped = overflows && !expanded;
@@ -338,6 +347,16 @@ function ReplyBar({ issue, latest, actions }: { issue: IssueDetail; latest: Comm
           </div>
           {latest === null && <p>{issue.next_step ?? '看完後回覆你的意思，agent 會接著處理。'}</p>}
         </div>
+        <button
+          type="button"
+          className="nl-btn nl-btn--secondary nl-btn--sm done-top"
+          disabled={markingDone || sending}
+          aria-busy={markingDone}
+          onClick={() => void markDone()}
+        >
+          <Icon name="check" size="sm" />
+          標為 Done
+        </button>
       </div>
       {latest !== null && (
         <>
@@ -358,10 +377,10 @@ function ReplyBar({ issue, latest, actions }: { issue: IssueDetail; latest: Comm
           )}
         </>
       )}
-      <MarkdownEditor label="回覆" value={draft} onChange={setDraft} onSubmit={() => void send()} placeholder="直接寫你的意思，agent 會決定下一步" hint="⌘↵ 送出" />
+      <MarkdownEditor label="回覆" value={draft} onChange={setDraft} onSubmit={() => void send()} placeholder="要改什麼寫這裡，送出後退回 Todo 給 agent" hint="⌘↵ 送出" />
       <div className="acts">
-        <button type="button" className="nl-btn nl-btn--primary" aria-keyshortcuts="Meta+Enter" disabled={draft.trim() === '' || sending} aria-busy={sending} onClick={() => void send()}>
-          回覆
+        <button type="button" className="nl-btn nl-btn--primary" aria-keyshortcuts="Meta+Enter" disabled={draft.trim() === '' || sending || markingDone} aria-busy={sending} onClick={() => void send()}>
+          回覆並退回
           <span className="nl-kbd">⌘↵</span>
         </button>
       </div>

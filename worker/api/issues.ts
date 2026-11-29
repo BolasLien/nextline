@@ -788,7 +788,12 @@ export async function listRecentComments(db: Database, url: URL): Promise<Respon
   });
 }
 
-export async function createComment(db: Database, ref: string, request: Request, owner: string): Promise<Response> {
+export async function createComment(
+  db: Database,
+  ref: string,
+  request: Request,
+  owner: string,
+): Promise<Response> {
   const body = await readBody(request, ['author', 'body', 'linear_id', 'created_at', 'updated_at']);
   const issue = await resolveIssue(db, ref);
   const author = requiredStr(body, 'author');
@@ -811,14 +816,19 @@ export async function createComment(db: Database, ref: string, request: Request,
   return json(row, 201);
 }
 
-// 人在待驗收（In Review）的票寫 comment，票自動交回 agent：移到 In Progress（NX-221）。
+// 人在待驗收（In Review）的票寫 comment，票自動交回 Todo（NX-287 統一 /app-api、/api、/mcp 三入口）。
 // 跟「退回」一樣寫一筆 status 變更紀錄（actor＝comment 的 author），可以用還原改回去。
 // 「人」只有一個，名字是設定的 owner（./owner.ts，預設「你」，NX-244）；agent 用「阿澈」「<repo> agent」「mcp」等名稱，不觸發。
 // 搬家匯入（帶 linear_id）也不觸發。
-async function handBackToAgent(db: Database, issue: IssueRow, author: string, owner: string): Promise<void> {
+async function handBackToAgent(
+  db: Database,
+  issue: IssueRow,
+  author: string,
+  owner: string,
+): Promise<void> {
   const who = author.trim();
   if (issue.status !== 'In Review' || who !== owner) return;
-  await applyChanges(db, issue, { status: 'In Progress' }, who);
+  await applyChanges(db, issue, { status: 'Todo' }, who);
 }
 
 async function getCommentRow(db: Database, id: number): Promise<CommentRow> {

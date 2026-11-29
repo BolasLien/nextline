@@ -41,19 +41,29 @@ async function fixture(overrides: Partial<Config> = {}) {
 }
 
 function raw(server: Server, path: string, headers: Record<string, string>): Promise<number> {
+  return rawResponse(server, path, headers).then((r) => r.status);
+}
+
+function rawResponse(server: Server, path: string, headers: Record<string, string>, method = 'GET', body?: string): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path, headers }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
-    req.on('error', reject); req.end();
+    const req = httpRequest({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path, method, headers }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => { text += chunk; });
+      res.on('end', () => { resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text }); });
+    });
+    req.on('error', reject); req.end(body);
   });
 }
 
 describe('Node self-host ingress and credentials', () => {
   it('keeps all private entry points closed; public shell assets and legacy disclose no data', async () => {
     const f = await fixture();
-    for (const path of ['/api/issues', '/api/projects', '/mcp', '/app-api/issues']) {
+    for (const path of ['/api/issues', '/api/projects', '/api/stats', '/mcp', '/app-api/issues', '/app-api/stats']) {
       expect((await f.call(path)).status).toBe(401);
       expect((await f.call(path, { headers: { Authorization: 'Bearer wrong', Cookie: 'nextline_session=invalid', 'Cf-Access-Jwt-Assertion': 'forged' } })).status).toBe(401);
     }
+    expect((await f.call('/stats')).headers.get('location')).toBe('/login?returnTo=%2Fstats&expired=1');
     expect((await f.call('/issues/NX-1?x=1')).headers.get('location')).toBe('/login?returnTo=%2Fissues%2FNX-1%3Fx%3D1&expired=1');
     expect((await f.call('/login')).status).toBe(200);
     expect((await f.call('/assets/app.js')).status).toBe(200);
@@ -73,6 +83,8 @@ describe('Node self-host ingress and credentials', () => {
     expect(logged.headers.get('set-cookie')).toContain('HttpOnly; SameSite=Strict');
     expect(sessionCookie('test', true)).toContain('Secure');
     expect((await f.call('/app-api/issues', { headers: { Cookie: cookie } })).status).toBe(200);
+    expect((await f.call('/app-api/stats', { headers: { Cookie: cookie } })).status).toBe(200);
+    expect((await f.call('/stats', { headers: { Cookie: cookie } })).status).toBe(200);
     expect((await f.call('/api/issues', { headers: { Cookie: cookie } })).status).toBe(401);
     for (const path of ['/auth/logout', '/app-api/issues']) {
       expect((await f.call(path, { method: 'POST', headers: { Cookie: cookie }, body: '{}' })).status).toBe(403);
@@ -88,18 +100,89 @@ describe('Node self-host ingress and credentials', () => {
     expect((await f.call('/app-api/issues', { headers: { Cookie: `nextline_session=${'a'.repeat(43)}` } })).status).toBe(401);
   });
 
-  it('NEXTLINE_OWNER_NAME sets the human name for the browser and In Review hand-back (NX-244)', async () => {
-    expect(configFromEnv({}).ownerName).toBe('你');
-    const f = await fixture({ ownerName: configFromEnv({ NEXTLINE_OWNER_NAME: 'Alice' }).ownerName });
+  it('NEXTLINE_OWNER_NAME sets the human name for the browser and In Review hand-back across /app-api, /api and /mcp (NX-244 / NX-287)', async () => {
+    expect(configFromEnv({}).ownerNameOverride).toBeUndefined();
+    expect(configFromEnv({ NEXTLINE_OWNER_NAME: '  ' }).ownerNameOverride).toBeUndefined();
+    const f = await fixture({ ownerNameOverride: configFromEnv({ NEXTLINE_OWNER_NAME: 'Alice' }).ownerNameOverride });
     const cookie = (await f.login()).headers.get('set-cookie')?.split(';')[0] ?? '';
     const write = { Cookie: cookie, Origin: f.base, 'Content-Type': 'application/json' };
+    const agentWrite = { ...f.agent, 'Content-Type': 'application/json' };
     expect(await (await f.call('/app-api/owner', { headers: { Cookie: cookie } })).json()).toEqual({ name: 'Alice' });
     expect(await (await f.call('/api/owner', { headers: f.agent })).json()).toEqual({ name: 'Alice' });
-    await f.call('/app-api/issues', { method: 'POST', headers: write, body: '{"title":"review","status":"In Review"}' });
-    await f.call('/api/issues/NX-1/comments', { method: 'POST', headers: { ...f.agent, 'Content-Type': 'application/json' }, body: '{"author":"nextline agent","body":"done"}' });
+    const client = new Client({ name: 'nx287-handback', version: '1.0.0' });
+    // @ts-expect-error Upstream exactOptionalPropertyTypes mismatch; exercised over real HTTP below.
+    await client.connect(new StreamableHTTPClientTransport(new URL(f.base + '/mcp'), { requestInit: { headers: f.agent } }));
+    cleanup.push(() => client.close());
+
+    // 1. /app-api（網頁）
+    await f.call('/app-api/issues', { method: 'POST', headers: write, body: '{"title":"review-browser","status":"In Review"}' });
+    await f.call('/api/issues/NX-1/comments', { method: 'POST', headers: agentWrite, body: '{"author":"nextline agent","body":"done"}' });
     expect(((await (await f.call('/api/issues/NX-1', { headers: f.agent })).json()) as { status: string }).status).toBe('In Review');
     await f.call('/app-api/issues/NX-1/comments', { method: 'POST', headers: write, body: '{"author":"Alice","body":"ok"}' });
-    expect(((await (await f.call('/api/issues/NX-1', { headers: f.agent })).json()) as { status: string }).status).toBe('In Progress');
+    expect(((await (await f.call('/api/issues/NX-1', { headers: f.agent })).json()) as { status: string }).status).toBe('Todo');
+
+    // 2. /api（REST API）
+    await f.call('/api/issues', { method: 'POST', headers: agentWrite, body: '{"title":"review-api","status":"In Review"}' });
+    await f.call('/api/issues/NX-2/comments', { method: 'POST', headers: agentWrite, body: '{"author":"Alice","body":"revise"}' });
+    expect(((await (await f.call('/api/issues/NX-2', { headers: f.agent })).json()) as { status: string }).status).toBe('Todo');
+
+    // 3. /mcp（MCP）
+    await f.call('/api/issues', { method: 'POST', headers: agentWrite, body: '{"title":"review-mcp","status":"In Review"}' });
+    expect((await client.callTool({ name: 'save_comment', arguments: { issueId: 'NX-3', author: 'Alice', body: 'revise via mcp' } })).isError).not.toBe(true);
+    expect(((await (await f.call('/api/issues/NX-3', { headers: f.agent })).json()) as { status: string }).status).toBe('Todo');
+  });
+
+  it('owner name saved by selfhost:init survives restart without env; NEXTLINE_OWNER_NAME still overrides (NX-288)', async () => {
+    const f = await fixture();
+    expect(await (await f.call('/api/owner', { headers: f.agent })).json()).toEqual({ name: '你' });
+    expect(() => f.auth.setOwnerName('a\nb')).toThrow();
+    expect(() => f.auth.setOwnerName('   ')).toThrow();
+    expect(f.auth.setOwnerName('  Carol  ')).toBe('Carol');
+    // 「重啟」：重新開資料庫與 server，環境變數裡沒有 NEXTLINE_OWNER_NAME。
+    const restart = async (ownerNameOverride: string | undefined) => {
+      const db = openDatabase(f.config);
+      const server = createNodeServer({ ...f.config, ownerNameOverride }, db);
+      await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+      cleanup.push(() => { db.close(); });
+      cleanup.push(() => new Promise<void>((resolve) => { server.close(() => { resolve(); }); server.closeAllConnections(); }));
+      const r = await rawResponse(server, '/api/owner', { Host: new URL(f.config.origin).host, ...f.agent });
+      return JSON.parse(r.body) as unknown;
+    };
+    expect(configFromEnv({ NEXTLINE_DATA_DIR: f.config.dataDir }).ownerNameOverride).toBeUndefined();
+    expect(await restart(undefined)).toEqual({ name: 'Carol' });
+    expect(await restart('Dave')).toEqual({ name: 'Dave' });
+    // init 時直接帶名字：密碼與名字同一個交易寫入。
+    const dir = mkdtempSync(join(tmpdir(), 'nextline-nx288-'));
+    const db = openDatabase({ ...f.config, dataDir: join(dir, 'data') }, true);
+    cleanup.push(() => { db.close(); });
+    expect(await new LocalAuth(db).initialize(PASSWORD, ' Erin ')).toBe(true);
+    expect(new LocalAuth(db).ownerName()).toBe('Erin');
+  });
+
+  it('loopback mode serves 127.0.0.1, localhost and [::1] on the same port, each with its own same-origin login (NX-288)', async () => {
+    const f = await fixture();
+    const port = new URL(f.base).port;
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]) {
+      const origin = `http://${host}`;
+      expect(await raw(f.server, '/health', { Host: host })).toBe(200);
+      f.db.exec('DELETE FROM local_login_limit');
+      const login = await rawResponse(f.server, '/auth/login', { Host: host, Origin: origin, 'Content-Type': 'application/json' }, 'POST', JSON.stringify({ password: PASSWORD }));
+      expect(login.status).toBe(200);
+      const cookie = String(login.headers['set-cookie']).split(';')[0] ?? '';
+      expect(await raw(f.server, '/stats', { Host: host, Cookie: cookie })).toBe(200);
+      const write = await rawResponse(f.server, '/app-api/issues', { Host: host, Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookie, 'Content-Type': 'application/json' }, 'POST', '{"title":"from ' + host + '"}');
+      expect(write.status).toBe(201);
+      // 跨名字的 Origin 仍然不行：Host 是 localhost 時只收 http://localhost:port。
+      const crossed = origin.includes('localhost') ? `http://127.0.0.1:${port}` : `http://localhost:${port}`;
+      expect(await raw(f.server, '/health', { Host: host, Origin: crossed })).toBe(403);
+      expect((await rawResponse(f.server, '/auth/login', { Host: host, Origin: crossed }, 'POST', '{}')).status).toBe(403);
+    }
+    for (const host of ['localhost:1', `evil.test:${port}`, `localhost.evil.test:${port}`, `127.0.0.2:${port}`, 'localhost', `LOCALHOST:${port}x`]) {
+      const denied = await rawResponse(f.server, '/health', { Host: host });
+      expect(denied.status).toBe(403);
+      expect(denied.body).toContain(f.config.origin);
+    }
+    expect(await raw(f.server, '/health', { Host: `localhost:${port}`, 'X-Forwarded-Host': `localhost:${port}` })).toBe(403);
   });
 
   it('limits login attempts persistently and rotates agent tokens without a restart', async () => {
@@ -140,6 +223,8 @@ describe('Node self-host ingress and credentials', () => {
     const f = await fixture({ origin: 'https://nextline.example', secure: true, trustedProxies: ['127.0.0.1'] });
     const host = { Host: 'nextline.example', 'X-Forwarded-Proto': 'https' };
     expect(await raw(f.server, '/health', host)).toBe(200);
+    // NX-288 的 loopback 名字只給 HTTP 本機模式；HTTPS 代理模式仍只認公開 Host。
+    for (const loopback of ['localhost', '127.0.0.1', 'localhost:3000']) expect(await raw(f.server, '/health', { ...host, Host: loopback })).toBe(403);
     expect(await raw(f.server, '/health', { ...host, 'X-Forwarded-Host': 'evil.test' })).toBe(403);
     expect(await raw(f.server, '/health', { ...host, 'X-Forwarded-Proto': 'http' })).toBe(403);
     f.config.trustedProxies = ['192.0.2.1'];

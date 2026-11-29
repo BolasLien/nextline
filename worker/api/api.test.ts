@@ -409,14 +409,14 @@ describe('comment', () => {
     expect((await call('GET', `/api/comments/${id}`)).body.body).toBe('改過了');
   });
 
-  it('人（你）在待驗收的票留言 → 移到 In Progress，寫一筆變更紀錄，可以還原（NX-221）', async () => {
+  it('你 在待驗收的票留言 → 移到 Todo，寫一筆變更紀錄，可以還原（NX-287）', async () => {
     await newIssue({ status: 'In Review' });
     expect((await call('POST', '/api/issues/NX-1/comments', { author: '你', body: '1.1 2.1' })).status).toBe(201);
-    expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('In Progress');
+    expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('Todo');
     const events = (await call('GET', '/api/issues/NX-1/events')).body.events as Json[];
     const moved = events.filter((e) => e.field === 'status');
     expect(moved).toHaveLength(1);
-    expect(moved[0]).toMatchObject({ from_value: 'In Review', to_value: 'In Progress', actor: '你' });
+    expect(moved[0]).toMatchObject({ from_value: 'In Review', to_value: 'Todo', actor: '你' });
 
     const reverted = await call('POST', `/api/issues/NX-1/events/${String(moved[0]?.id)}/revert`, { actor: '你' });
     expect(reverted.status).toBe(200);
@@ -452,7 +452,7 @@ describe('comment', () => {
     expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('In Review');
   });
 
-  it('設定 OWNER_NAME 後，只有這個名字回覆待驗收的票會交回 In Progress；Bolas、agent 不會（NX-244）', async () => {
+  it('設定 OWNER_NAME 後，只有這個名字回覆待驗收的票會交回 Todo；你、agent 不會（NX-244／NX-287）', async () => {
     env = { ...env, OWNER_NAME: ' Alice ' };
     expect((await call('GET', '/api/owner')).body).toEqual({ name: 'Alice' });
     await newIssue({ status: 'In Review' });
@@ -461,9 +461,9 @@ describe('comment', () => {
     }
     expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('In Review');
     await call('POST', '/api/issues/NX-1/comments', { author: 'Alice', body: '選 1' });
-    expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('In Progress');
+    expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('Todo');
     const moved = ((await call('GET', '/api/issues/NX-1/events')).body.events as Json[]).filter((e) => e.field === 'status');
-    expect(moved).toEqual([expect.objectContaining({ from_value: 'In Review', to_value: 'In Progress', actor: 'Alice' })]);
+    expect(moved).toEqual([expect.objectContaining({ from_value: 'In Review', to_value: 'Todo', actor: 'Alice' })]);
   });
 
   it('GET /api/comments?created_since 跨所有票列出（含 Done、Canceled、封存），跟逐張查的結果一致', async () => {
