@@ -192,7 +192,7 @@ intro: 開票、查票、改狀態、調整看板順序、封存。網頁和 MCP
     </ul>
 
     <h2 id="archive">封存</h2>
-    <p>Nextline 不做永久刪除。不要的票用 <code>PATCH {"archived": true}</code> 封存：看板、列表、Project 頁、側欄張數都不再算它；<code>{"archived": false}</code> 取消封存。</p>
+    <p>票不會被永久刪除。不要的票用 <code>PATCH {"archived": true}</code> 封存：看板、列表、Project 頁、側欄張數都不再算它；<code>{"archived": false}</code> 取消封存。</p>
     <ul>
       <li>封存會寫一筆變更紀錄（<code>field</code> 是 <code>archived</code>），可以用<a href="api-events.html#revert">還原</a>改回來。</li>
       <li>封存不改狀態與位置，取消封存後回到原本那一欄原本的位置。</li>

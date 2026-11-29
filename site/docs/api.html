@@ -32,7 +32,7 @@ curl -H "Authorization: Bearer $NEXTLINE_API_TOKEN" http://127.0.0.1:3000/api/is
       <li>時間是 ISO 8601，存進去前一律轉成 UTC，例如 <code>2026-11-02T08:29:53.024Z</code>。日期（<code>due_date</code>）是 <code>YYYY-MM-DD</code>。</li>
       <li><code>PATCH</code> 只改有帶的欄位；可以清空的欄位帶 <code>null</code>。</li>
       <li>帶了不認得的欄位會回 <code>400</code>，不會改任何資料。回應多帶 <code>unknown_fields</code>（不認得的欄位）和 <code>allowed_fields</code>（這個路徑可以帶的欄位）；照 MCP 習慣寫的 <code>state</code>、<code>dueDate</code> 會提示改成 REST 的名稱。</li>
-      <li>沒有刪除：不要的票改成 <code>Canceled</code> 或<a href="api-issues.html#archive">封存</a>。</li>
+      <li>票與 comment 不刪除：不要的票改成 <code>Canceled</code> 或<a href="api-issues.html#archive">封存</a>。只有<a href="api-projects.html#merge">合併 Project</a> 會移除來源 Project，而且不能還原。</li>
     </ul>
 
     <h2 id="rest-vs-mcp">REST 與 MCP 的欄位名稱</h2>

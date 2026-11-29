@@ -39,7 +39,7 @@ curl -X PATCH http://127.0.0.1:3000/api/issues/NX-1 \
   -H "Content-Type: application/json" \
   -d '{"status":"In Review","actor":"my-agent"}'
 ```
-    <p>回到網頁：票在「待驗收」欄，側欄的「等你」多一張。打開票，頂端是「等你回覆」和回覆框；回覆之後票自動交回 In Progress。變更紀錄裡看得到 <code>my-agent</code> 把狀態從 Todo 改成 In Review，可以按還原。</p>
+    <p>回到網頁：票在「待驗收」欄，側欄的「等你」多一張。打開票，頂端是「等你回覆」和回覆框：回覆之後票自動移回 Todo，交給 agent 接著做；沒問題就按右上角「✓ 標為 Done」結案。變更紀錄裡看得到 <code>my-agent</code> 把狀態從 Todo 改成 In Review，可以按還原。</p>
 
     <h2 id="mcp">改用 MCP</h2>
     <p>agent 是 Claude Code 或 Codex 的話，不用自己拼 curl：照<a href="claude-code.html">連上 Claude Code</a>或<a href="codex.html">連上 Codex</a>設好，直接在對話裡說「看 Nextline 上 Todo 的票」就行。可用的工具見 <a href="mcp.html">MCP 工具</a>。</p>

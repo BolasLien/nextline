@@ -20,8 +20,8 @@ intro: Nextline 的使用情境是「一個人帶著幾個 agent 做事」。很
     <p>沒有指派（只有你和 agent，看狀態就知道輪到誰）、標籤、優先度、估點。看板順序就是優先順序：agent 用 <code>sort=position</code> 讀 Todo 欄，最上面的先做。</p>
     <p>欄位少也讓 agent 比較不會填錯：開票只要標題和描述，回報只要一則 comment 加「下一步：」。</p>
 
-    <h2 id="no-delete">不刪除，可以還原</h2>
-    <p>agent 會出錯。所以 Nextline 不提供刪除：不要的票封存，每次修改都寫變更紀錄，任何一筆都能還原。看錯一張票、改錯一個狀態，都救得回來。</p>
+    <h2 id="no-delete">票不刪除，可以還原</h2>
+    <p>agent 會出錯。所以票與 comment 都不刪除：不要的票封存，每次修改都寫變更紀錄，任何一筆都能還原。唯一的例外是合併 Project：來源 Project 會被移除，而且不能還原。看錯一張票、改錯一個狀態，都救得回來。</p>
 
     <h2 id="no-push">不會主動叫醒 agent</h2>
     <p>Nextline 沒有 webhook 或通知。agent 什麼時候來看票，由你決定：在對話裡叫它看，或用自己的排程定時跑。agent 可以用 <a href="mcp.html#list_recent_comments"><code>list_recent_comments</code></a> 一次找出上次看過之後的新留言。</p>

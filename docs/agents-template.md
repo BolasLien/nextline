@@ -15,7 +15,7 @@
 ### 署名
 
 - 寫 comment 的 `author`、改票的 `actor` 一律用 `<repo 名> agent`（例如 `my-app agent`），不自己取名字，也不要用 `<你的名字>`。
-- `<你的名字>` 是網頁上那個人；只有這個名字回覆待驗收的票，票才會交回 In Progress。agent 冒用會讓人以為自己回過了。
+- `<你的名字>` 是網頁上那個人；只有這個名字回覆待驗收的票，票才會移回 `Todo`。agent 冒用會讓人以為自己回過了。
 
 ### 開票
 
@@ -32,7 +32,7 @@
   ## 不做
   ```
 
-- 開票前先用 `list_issues` 找有沒有同樣的票。不要的票封存（`archived: true`），Nextline 沒有永久刪除。
+- 開票前先用 `list_issues` 找有沒有同樣的票。不要的票封存（`archived: true`），票與 comment 不會被刪除。
 
 ### 做票
 
@@ -63,7 +63,7 @@
 - 照完成條件驗過、證據寫進 comment 之後，把票移到 `In Review`（待驗收），不要停在 `In Progress`。
 - 下一步要使用者做事（看畫面、試用、決定、授權）就送 `In Review`；`Done` 由使用者決定，agent 不自己移。
 - 只做完一部分時，comment 寫清楚哪些做了、哪些沒做。
-- 使用者在待驗收的票回覆後，票會自動回到 `In Progress`。下次開工先讀最新的 comment，照回覆接著做；要找上次之後哪些票有新留言，用 `list_recent_comments`（REST `GET /api/comments?created_since=…`）。
+- 使用者在待驗收的票回覆後，票會自動移回 `Todo`；沒問題的票，使用者會直接按「標為 Done」。下次開工先讀最新的 comment，照回覆接著做；要找上次之後哪些票有新留言，用 `list_recent_comments`（REST `GET /api/comments?created_since=…`）。
 ````
 
 ## REST 對照

@@ -5,7 +5,7 @@ intro: 常用工具的名稱與參數照 Linear MCP，原本寫給 Linear 的 ag
 -->
     <h2 id="switch">從 Linear 換過來</h2>
     <p>先換工具前綴，例如 Claude Code 裡 <code>mcp__linear__list_issues</code> → <code>mcp__nextline__list_issues</code>。再依下表檢查原本的指令使用哪些參數。保留的工具與參數見<a href="linear-compat.html">Linear 相容與匯入附錄</a>。</p>
-    <div class="note warn">Nextline 沒有指派、標籤、優先度、估點、父子票、文件，也不能刪除。依賴這些欄位的流程要改寫。</div>
+    <div class="note warn">Nextline 沒有指派、標籤、優先度、估點、父子票、文件，也不能刪除票與 comment（只有 <code>merge_project</code> 會移除來源 Project，且不能還原）。依賴這些欄位的流程要改寫。</div>
 
     <h2 id="table">差異表</h2>
     <div class="table-wrap"><table class="ref wrap-first">
@@ -34,7 +34,7 @@ intro: 常用工具的名稱與參數照 Linear MCP，原本寫給 Linear 的 ag
         <tr><td><code>cycle</code> 參照</td><td>名稱、編號或 id</td><td>一樣，數字先當編號</td></tr>
         <tr><td><code>list_cycles</code> 回傳</td><td>含 issue／scope 歷史</td><td>只有 <code>id</code>、<code>number</code>、<code>name</code>、<code>startsAt</code>、<code>endsAt</code></td></tr>
         <tr><td><code>url</code>、<code>gitBranchName</code></td><td>有</td><td>沒有</td></tr>
-        <tr><td>刪除</td><td>有部分刪除工具</td><td>沒有；不要的票改成 Canceled 或封存</td></tr>
+        <tr><td>刪除</td><td>有部分刪除工具</td><td>沒有；不要的票改成 Canceled 或封存。只有 <code>merge_project</code> 會移除來源 Project，且不能還原</td></tr>
         <tr><td>id 型別</td><td>字串</td><td>也是字串</td></tr>
       </tbody>
     </table></div>

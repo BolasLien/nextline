@@ -22,14 +22,14 @@ intro: 一個人加幾個 AI agent 共用的任務看板。人用網頁，agent 
     <ol>
       <li>你開票，寫清楚要做什麼、做到什麼程度算完成，放到 Todo。</li>
       <li>agent 讀票、改成 In Progress，做完把結果寫成 comment，送到 In Review。comment 最後一行寫「下一步：…」，看板卡片就會顯示這一句。</li>
-      <li>你在待驗收的票上回覆。你回覆後，票自動交回 In Progress，agent 下次來看就會接著做；要結束就把票移到 Done。判斷的是 comment 的作者：只有你的名字（<code>NEXTLINE_OWNER_NAME</code>，預設「你」）會交回，用 API 以這個名字寫 comment 也一樣；agent 用別的名字就不會動到狀態（見<a href="api-comments.html#hand-back">回覆待驗收的票會交回 agent</a>）。</li>
+      <li>你在待驗收的票上回覆。你回覆後，票自動移回 Todo，agent 下次來看就會接著做；沒問題就按右上角「✓ 標為 Done」結案。判斷的是 comment 的作者：只有你的名字（<code>NEXTLINE_OWNER_NAME</code>，預設「你」）會把票移回 Todo，用 API 或 MCP 以這個名字寫 comment 也一樣；agent 用別的名字就不會動到狀態（見<a href="api-comments.html#hand-back">回覆待驗收的票會交回 agent</a>）。</li>
     </ol>
 
     <h2 id="features">有什麼</h2>
     <ul>
       <li>看板（拖拉排序）、全部的票（篩選、分組）、Project、票詳細、Cmd+K 指令面板，手機版也能用。</li>
       <li>每次修改都寫進變更紀錄，誰改的、從什麼改成什麼都看得到，可以一鍵還原。</li>
-      <li>票可以設 blocked by，也可以封存（不做永久刪除）。</li>
+      <li>票可以設 blocked by，也可以封存。票與 comment 不會被刪除；只有合併 Project 會移除來源 Project，而且不能還原。</li>
       <li>給 agent 的 <a href="api.html">REST API</a> 與遠端 <a href="mcp.html">MCP</a>；MCP 常用工具的名稱和參數照 Linear MCP。</li>
       <li>兩種跑法共用同一份程式：<a href="install.html">Node＋SQLite 自己架</a>，或<a href="cloudflare.html">部署到 Cloudflare Workers＋D1</a>。</li>
     </ul>

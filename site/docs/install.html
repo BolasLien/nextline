@@ -16,24 +16,24 @@ cd nextline
 npm ci
 npm run build
 export NEXTLINE_DATA_DIR="$HOME/.local/share/nextline"   # 資料放這裡（這也是預設值）
-npm run selfhost:init                                     # 設定登入密碼
+npm run selfhost:init                                     # 設定你的名字與登入密碼
 npm start
 ```
-    <p><code>selfhost:init</code> 會在終端機問你要設的登入密碼（12～256 個字元，輸入時不顯示）。沒有公開的註冊頁，這組密碼就是唯一的登入方式。</p>
-    <p>在腳本、CI 或讓 agent 幫你架這種沒有終端機可以輸入的地方，加 <code>--password-stdin</code> 從標準輸入讀密碼（不要把密碼放在命令列參數）：</p>
+    <p><code>selfhost:init</code> 會在終端機先問你的名字（網頁上 comment 作者與變更紀錄用，直接按 Enter 用「你」，存進資料庫，重啟後還在），再問要設的登入密碼（12～256 個字元，輸入時不顯示）。沒有公開的註冊頁，這組密碼就是唯一的登入方式。</p>
+    <p>在腳本、CI 或讓 agent 幫你架這種沒有終端機可以輸入的地方，加 <code>--password-stdin</code> 從標準輸入讀密碼（不要把密碼放在命令列參數），名字用 <code>--owner-name</code> 帶：</p>
 ```sh
-printf '%s\n' "$NEXTLINE_PASSWORD" | npm run selfhost:init -- --password-stdin
+printf '%s\n' "$NEXTLINE_PASSWORD" | npm run selfhost:init -- --password-stdin --owner-name "你的名字"
 ```
-    <p>建議第一次 <code>npm start</code> 前就把 <code>NEXTLINE_OWNER_NAME</code> 設成你自己的名字（見下面的<a href="#settings">可以調的設定</a>）。待驗收的票只有這個名字回覆才會交回 agent；預設的「你」很常見，agent 剛好用「你」當 comment 作者時也會把票交回去。</p>
+    <p>建議把名字設成你自己的（之後要改，再跑一次 <code>npm run selfhost:init -- --owner-name "你的名字"</code>；臨時覆寫用 <code>NEXTLINE_OWNER_NAME</code>，見下面的<a href="#settings">可以調的設定</a>）。待驗收的票只有這個名字回覆才會交回 agent；預設的「你」很常見，agent 剛好用「你」當 comment 作者時也會把票交回去。</p>
     <p><code>npm ci</code> 最後如果列出 moderate 等級的漏洞，都在開發工具（ESLint 等）裡，<code>npm audit --omit=dev</code> 是 0，不影響 Nextline 執行。</p>
     <p>Node 22 的 <code>node:sqlite</code> 啟動時會顯示「實驗性功能」的提示，這是正常的。</p>
 
     <h2 id="login">第一次登入</h2>
-    <p>打開 <strong>http://127.0.0.1:3000</strong>，輸入剛剛設的密碼就能開票、拖拉、留言。</p>
-    <div class="note warn">請用 <code>127.0.0.1:3000</code>，不要換成 <code>localhost</code>：服務會核對網址的主機名稱，沒改設定時用 localhost 會被拒絕。</div>
+    <p>打開 <strong>http://127.0.0.1:3000</strong> 或 <strong>http://localhost:3000</strong>，輸入剛剛設的密碼就能開票、拖拉、留言。看板沒有票時也會顯示四欄和開票提示；側欄的「連線與設定」列出 MCP／REST API 網址和連上 Claude Code 的指令。</p>
+    <div class="note">本機跑法接受同一個連接埠的 <code>127.0.0.1</code>、<code>localhost</code>、<code>[::1]</code>，其他主機名稱會被拒絕。</div>
     <ul>
       <li>登入有效 12 小時，過期後重新登入會回到原本那一頁。</li>
-      <li>桌面版在側欄、手機版在「更多」裡可以登出。</li>
+      <li>桌面版在側欄左下的「Settings」、手機版在「更多」裡可以登出。</li>
       <li>登入每分鐘最多試 5 次（成功也算），重啟服務也不會清掉這個限制。</li>
     </ul>
 
