@@ -10,7 +10,7 @@ intro: 一份可以直接貼進 AGENTS.md／CLAUDE.md 的範本，讓 Claude Cod
     <p>範本裡的格式是建議，Nextline 不會檢查。Nextline 只認兩件事：</p>
     <ul>
       <li>最新一則 comment 裡「下一步：」那一行，會顯示在看板卡片上。</li>
-      <li>comment 的 <code>author</code> 是不是網頁上那個人的名字（<code>NEXTLINE_OWNER_NAME</code>，預設「你」）。只有這個名字回覆待驗收的票，票才會移回 Todo（見<a href="api-comments.html#hand-back">回覆待驗收的票會交回 agent</a>）。</li>
+      <li>comment 的 <code>author</code> 是不是網頁上那個人的名字（<code>NEXTLINE_OWNER_NAME</code>，預設「你」）：agent 用這個名字會被拒絕（403），只有這個人在網頁上回覆待驗收的票，票才會移回 Todo（見<a href="api-comments.html#hand-back">回覆待驗收的票會交回 agent</a>）。</li>
     </ul>
 
     <h2 id="template">完整範本（進階）</h2>
@@ -26,7 +26,7 @@ intro: 一份可以直接貼進 AGENTS.md／CLAUDE.md 的範本，讓 Claude Cod
 ### 署名
 
 - 寫 comment 的 `author`、改票的 `actor` 一律用 `<repo 名> agent`（例如 `my-app agent`），不自己取名字，也不要用 `<你的名字>`。
-- `<你的名字>` 是網頁上那個人；只有這個名字回覆待驗收的票，票才會移回 `Todo`。agent 冒用會讓人以為自己回過了。
+- `<你的名字>` 是網頁上那個人；只有這個人在網頁上回覆待驗收的票，票才會移回 `Todo`；agent 用這個名字寫 comment 會被拒絕（403）。
 
 ### 開票
 

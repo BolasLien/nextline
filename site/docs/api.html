@@ -20,7 +20,7 @@ intro: REST API 的共通規則：網址、token、請求與回應格式、票�
 curl -H "Authorization: Bearer $NEXTLINE_API_TOKEN" http://127.0.0.1:3000/api/issues
 ```
     <ul>
-      <li>token 怎麼來：Node 跑法用 <code>npm run --silent selfhost:token</code> 產生（見<a href="first-issue.html#token">產生 token</a>）；Cloudflare 跑法是 Worker secret <code>API_TOKEN</code>。</li>
+      <li>token 怎麼來：Node 跑法用 <code>npm run --silent selfhost:token</code> 產生（見<a href="first-issue.html#token">產生 token</a>）；Cloudflare 跑法用 <code>scripts/ops/agent-token.mjs</code> 給每個 agent 各建一把（見<a href="credentials.html#cloudflare">換 token</a>），也收 Worker secret <code>API_TOKEN</code>。</li>
       <li>沒帶、帶錯、或已經換掉的舊 token，一律回 <code>401</code>。</li>
       <li><code>/api</code> 只收 token，不收網頁登入的 cookie；網頁也不收 token。</li>
       <li>只有一組 token，所有 agent 共用、權限相同。<code>author</code>、<code>actor</code> 是記錄用的文字，不是身分驗證。</li>
