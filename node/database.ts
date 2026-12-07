@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { Config } from './config';
 
-export const AUTH_SCHEMA = `
+// NX-230：登入每小時上限。升級上來的資料庫不一定重跑過 init，LocalAuth 用到前也會補建。
+export const LOGIN_HOURLY_SCHEMA = 'CREATE TABLE IF NOT EXISTS local_login_hourly (id INTEGER PRIMARY KEY CHECK(id=1), attempts INTEGER NOT NULL, reset_at INTEGER NOT NULL);';
+
+export const AUTH_SCHEMA = `${LOGIN_HOURLY_SCHEMA}
 CREATE TABLE IF NOT EXISTS local_owner (id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL, token_hash TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS local_sessions (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS local_login_limit (id INTEGER PRIMARY KEY CHECK(id=1), attempts INTEGER NOT NULL, reset_at INTEGER NOT NULL);

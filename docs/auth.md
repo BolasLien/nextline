@@ -98,7 +98,7 @@ agent  → 獨立 Bearer token            → /api、/mcp → 共用核心
 | 入口 | 授權 | 拒絕及驗證 |
 | --- | --- | --- |
 | `GET /login`、必要 `/assets/*.js/css/woff2/svg`、`/theme-init.js`、`/favicon.svg` | 公開空白 app shell／靜態檔，無資料 | 只允許列出的檔案格式；realpath 必須在建置根目錄內，拒絕 symlink escape 與 raw／編碼路徑穿越 |
-| `POST /auth/login` | 密碼；Origin／Fetch Metadata | 錯誤 401；每分鐘部署共用最多 5 次（成功也計），超過 429；限制存在 DB，重啟不清空 |
+| `POST /auth/login` | 密碼；Origin／Fetch Metadata | 錯誤 401；部署共用每分鐘最多 5 次、每小時最多 100 次（成功也計，NX-230），任一超過回 429；限制存在 DB，重啟不清空，主機上 `npm run selfhost:password`（重設密碼）會清掉 |
 | `GET /auth/session` | session | 無效／過期 401；有效只回 `{ok:true}`；讓 Vite 初訪也走登入流程 |
 | `POST /auth/logout` | 撤銷當前 session；Origin／Fetch Metadata | 不接受跨站登出；清 cookie；之後舊 cookie 401 |
 | 網頁 `/`、`/issues/*`、`/projects/*` 等既有 SPA 路由 | session | 未登入轉 `/login?returnTo=...`；登入後回原頁；任意未知路徑 404，不讓 SPA 吞掉所有入口 |
@@ -108,7 +108,7 @@ agent  → 獨立 Bearer token            → /api、/mcp → 共用核心
 | `/legacy/*` | 公開轉址 | 只轉到已知相對新路徑，不回資料 |
 | 其他 `/auth/*`、未知靜態檔／其他入口 | 預設拒絕 | 404／405，不暴露檔案或例外內容 |
 
-密碼：Node 內建 scrypt，N=2^17、r=8、p=1、128MiB memory cost、隨機 128-bit salt；只存版本化雜湊。session：隨機 256-bit、不透明值，只存 SHA-256，12 小時絕對期限，HttpOnly／SameSite=Strict／Path=/；HTTPS 加 Secure。重設密碼以交易更新密碼並清除所有 session，舊密碼驗證進行中也不能發出新 session。
+密碼：Node 內建 scrypt，N=2^17、r=8、p=1、128MiB memory cost、隨機 128-bit salt；只存版本化雜湊。初始化與重設密碼要 12–256 字元，並拒絕常見密碼（`node/passwords.ts` 內建清單，比對前轉小寫、去空白）與規律字串（同一段重複、連續遞增／遞減），不連外部服務（NX-230）。每小時 100 次是 CASA 1.1.1 Verification 2.1 的上限；被別人用光額度時，擁有者最多等一小時，或在主機上重設密碼立即解除。session：隨機 256-bit、不透明值，只存 SHA-256，12 小時絕對期限，HttpOnly／SameSite=Strict／Path=/；HTTPS 加 Secure。重設密碼以交易更新密碼並清除所有 session，舊密碼驗證進行中也不能發出新 session。
 
 Agent token：隨機 256-bit，CLI 只顯示新值一次，DB 只存 SHA-256；更換後下個請求立即拒絕舊 token。單一擁有者、共用 agent 憑證，author／actor 是記錄文字，不是身分授權。DB 與憑證共用專用私人資料目錄（0700／0600）。沒有註冊、寄信、遠端重設密碼或 `DEV_SKIP_ACCESS` 捷徑。
 

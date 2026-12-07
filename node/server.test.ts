@@ -204,6 +204,45 @@ describe('Node self-host ingress and credentials', () => {
     expect(JSON.stringify(owner)).not.toContain(PASSWORD);
   });
 
+  it('caps login attempts at 100 per hour on top of 5 per minute, across restarts, cleared by password reset (NX-230)', async () => {
+    const f = await fixture();
+    const start = Date.now();
+    // 每 13 秒一次：每分鐘不超過 5 次，只有每小時上限會擋。非字串密碼不跑 scrypt，但一樣計次。
+    for (let i = 0; i < 100; i++) expect((await f.auth.login(undefined, start + i * 13_000)).status).toBe(401);
+    const later = start + 100 * 13_000;
+    expect((await f.auth.login(PASSWORD, later)).status).toBe(429);
+    const other = openDatabase(f.config);
+    cleanup.push(() => { other.close(); });
+    expect((await new LocalAuth(other).login(PASSWORD, later)).status).toBe(429);
+    expect((await f.login()).status).toBe(429);
+    // 一小時窗口過了就恢復。
+    expect((await f.auth.login(PASSWORD, start + 3_600_001)).status).toBe(200);
+    // 重設密碼（主機上的 CLI）會清掉兩種限制。
+    f.db.exec('UPDATE local_login_hourly SET attempts=100');
+    expect((await f.auth.login(PASSWORD, start + 3_600_002)).status).toBe(429);
+    await f.auth.resetPassword('new local password only');
+    expect((await f.auth.login('new local password only', start + 3_600_003)).status).toBe(200);
+    // 升級上來、沒重跑 init 的資料庫沒有每小時那張表：登入時補建，不會 500。
+    f.db.exec('DROP TABLE local_login_hourly; DELETE FROM local_login_limit');
+    expect((await f.login()).status).toBe(401);
+    expect(f.db.prepare('SELECT attempts FROM local_login_hourly').get()?.attempts).toBe(1);
+  });
+
+  it('refuses common or patterned passwords at init and reset, offline (NX-230)', async () => {
+    const f = await fixture();
+    for (const weak of ['password1234', 'Password1234', 'QWERTY123456', '1q2w3e4r5t6y', 'aaaaaaaaaaaa', 'abcabcabcabc', '123456789012', '098765432109', 'abcdefghijkl', 'pass word 1234']) {
+      await expect(f.auth.resetPassword(weak)).rejects.toThrow('太常見');
+    }
+    expect((await f.login()).status).toBe(200);
+    const dir = mkdtempSync(join(tmpdir(), 'nextline-nx230-'));
+    const db = openDatabase({ ...f.config, dataDir: join(dir, 'data') }, true);
+    cleanup.push(() => { db.close(); });
+    const fresh = new LocalAuth(db);
+    await expect(fresh.initialize('iloveyou1234')).rejects.toThrow('太常見');
+    expect(fresh.configured()).toBe(false);
+    expect(await fresh.initialize('correct horse battery staple')).toBe(true);
+  });
+
   it('rejects Host/Origin spoofing, untrusted proxy headers and encoded/symlink traversal', async () => {
     const f = await fixture();
     expect(await raw(f.server, '/health', { Host: 'evil.test' })).toBe(403);

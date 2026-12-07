@@ -1,8 +1,12 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { commonPassword } from './passwords';
+import { LOGIN_HOURLY_SCHEMA } from './database';
 
 export const SESSION_SECONDS = 12 * 60 * 60;
 export const COOKIE = 'nextline_session';
+export const LOGIN_PER_MINUTE = 5;
+export const LOGIN_PER_HOUR = 100;
 export function digest(value: string): string { return createHash('sha256').update(value).digest('hex'); }
 
 function derive(password: string, salt: string): Promise<Buffer> {
@@ -15,6 +19,7 @@ function derive(password: string, salt: string): Promise<Buffer> {
 
 export async function passwordHash(password: string): Promise<string> {
   if (password.length < 12 || password.length > 256) throw new Error('密碼請使用 12–256 個字元。');
+  if (commonPassword(password)) throw new Error('這個密碼太常見或太規律，容易被猜到，請換一個。');
   const salt = randomBytes(16).toString('hex');
   return `scrypt$131072$8$1$${salt}$${(await derive(password, salt)).toString('hex')}`;
 }
@@ -67,7 +72,8 @@ export class LocalAuth {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.db.prepare('UPDATE local_owner SET password_hash=? WHERE id=1').run(hash);
-      this.db.exec('DELETE FROM local_sessions; DELETE FROM local_login_limit; COMMIT;');
+      this.db.exec(LOGIN_HOURLY_SCHEMA);
+      this.db.exec('DELETE FROM local_sessions; DELETE FROM local_login_limit; DELETE FROM local_login_hourly; COMMIT;');
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
 
@@ -80,13 +86,19 @@ export class LocalAuth {
   tokenHash(): string { return String(this.db.prepare('SELECT token_hash FROM local_owner WHERE id=1').get()?.token_hash ?? ''); }
 
   async login(password: unknown, now = Date.now()): Promise<{ status: number; token?: string }> {
-    // Deployment-wide limit: no spoofable forwarded address, bounded storage, survives restart.
-    const limit = this.db.prepare('SELECT attempts,reset_at FROM local_login_limit WHERE id=1').get();
-    const active = Number(limit?.reset_at ?? 0) > now;
-    if (active && Number(limit?.attempts) >= 5) return { status: 429 };
-    this.db.prepare('INSERT INTO local_login_limit VALUES (1,1,?) ON CONFLICT(id) DO UPDATE SET attempts=?,reset_at=?').run(
-      now + 60_000, active ? Number(limit?.attempts) + 1 : 1, active ? Number(limit?.reset_at) : now + 60_000,
-    );
+    // Deployment-wide limits: no spoofable forwarded address, bounded storage, survive restart.
+    // 每分鐘 5 次（擋 scrypt 併發）＋每小時 100 次（NX-230，CASA 1.1.1 Verification 2.1）；成功也計，先記再驗。
+    // 升級上來、還沒重跑 init 的資料庫沒有每小時那張表，這裡補建。
+    this.db.exec(LOGIN_HOURLY_SCHEMA);
+    const windows = [{ table: 'local_login_limit', max: LOGIN_PER_MINUTE, ms: 60_000 }, { table: 'local_login_hourly', max: LOGIN_PER_HOUR, ms: 3_600_000 }];
+    const counts = windows.map(({ table }) => this.db.prepare(`SELECT attempts,reset_at FROM ${table} WHERE id=1`).get());
+    const active = counts.map((row) => Number(row?.reset_at ?? 0) > now);
+    if (windows.some(({ max }, i) => active[i] && Number(counts[i]?.attempts) >= max)) return { status: 429 };
+    windows.forEach(({ table, ms }, i) => {
+      this.db.prepare(`INSERT INTO ${table} VALUES (1,1,?) ON CONFLICT(id) DO UPDATE SET attempts=?,reset_at=?`).run(
+        now + ms, active[i] ? Number(counts[i]?.attempts) + 1 : 1, active[i] ? Number(counts[i]?.reset_at) : now + ms,
+      );
+    });
     if (typeof password !== 'string' || password.length > 256) return { status: 401 };
     const hash = String(this.db.prepare('SELECT password_hash FROM local_owner WHERE id=1').get()?.password_hash ?? '');
     const [, , , , salt, key] = hash.split('$');
