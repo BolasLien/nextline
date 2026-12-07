@@ -38,7 +38,7 @@ class D1Statement implements PreparedStatement {
 }
 
 export class D1Adapter implements Database {
-  constructor(private readonly db: D1Database) {}
+  constructor(private readonly db: Pick<D1Database, 'prepare' | 'batch'>) {}
 
   prepare(sql: string): PreparedStatement {
     return new D1Statement(this, this.db.prepare(sql));
