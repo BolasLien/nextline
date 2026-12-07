@@ -35,7 +35,7 @@ type Handler = () => Promise<Response>;
 type Routes = Partial<Record<string, Handler>>;
 
 export async function handleApi(request: Request, env: ApiEnv, url: URL): Promise<Response> {
-  if (!(await hasValidToken(request, env.API_TOKEN, env.API_TOKEN_SHA256))) {
+  if (!(await hasValidToken(request, env))) {
     return new Response(JSON.stringify({ error: '需要有效的 token（Authorization: Bearer <token>）' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer' },

@@ -37,6 +37,7 @@ Nextline：一個人＋幾個 AI agent 共用的任務系統。票號 `NX-<n>`�
 | `PLAYWRIGHT_MODULE=… [CHROMIUM_PATH=…] node scripts/e2e/palette.mjs` | 指令面板與快捷鍵端對端測試（:8792、`.scratch/e2e-palette/`）：Cmd+K 打票號 → Enter 開預覽、舊票號、中文片段；開著預覽「改狀態成 In Progress」→ API → 列表頁 Cmd+Z 復原；Esc 先關最上層；G 接 I／B；輸入框裡 C 不開票；? 說明；側欄「搜尋」與最近用過；手機底部「搜尋」；截圖與結果在 `.scratch/screenshots/palette/` |
 | `PLAYWRIGHT_MODULE=… [CHROMIUM_PATH=…] node scripts/e2e/site.mjs` | 官網與文件站（:8801）：建站後每一頁 × 1280／375 × 淺色／深色量測沒有橫向溢出，操作搜尋、手機目錄、深淺色切換；截圖與結果在 `.scratch/screenshots/site/` |
 | `PLAYWRIGHT_MODULE=… [CHROMIUM_PATH=…] node scripts/e2e/stats.mjs` | 「數據」頁（NX-273，:8802、`.scratch/e2e-stats/`）：側欄與手機「更多」進 `/stats`，KPI、52 週棋盤格、每週趨勢、各 Project、人機分工、24 小時分布與 `/app-api/stats` 一致；切換區間與棋盤格模式；1280／375 × 淺色／深色截圖且沒有橫向捲動；截圖與結果在 `.scratch/screenshots/stats/` |
+| `node scripts/ops/agent-token.mjs create <名稱>`／`list`／`revoke <名稱>`（加 `--remote` 打 Cloudflare 上的 D1） | 管理各 agent 自己的 token（NX-227），預設本機 D1；用法見 `docs/auth.md`「agent token」 |
 | `npm run db:migrate:local` | 本機 D1 套用 `migrations/` |
 | `npm run db:migrate:remote` | 遠端 D1 套用 `migrations/`（要先登入 Cloudflare） |
 | `npm run deploy` | `wrangler deploy` |

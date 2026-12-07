@@ -5,18 +5,40 @@
 | 路徑 | 誰用 | 驗證 | 在哪裡擋 |
 | --- | --- | --- | --- |
 | `GET /health` | 部署檢查 | 不驗證（公開，只回 `ok` 與 D1 是否可用，不帶資料） | — |
-| `/api/*` | agent、腳本（curl） | `Authorization: Bearer <token>` | Worker 比對 secret `API_TOKEN` |
-| `/mcp` | Claude Code、Codex 的遠端 MCP | `Authorization: Bearer <token>` | Worker 比對 secret `API_TOKEN` |
+| `/api/*` | agent、腳本（curl） | `Authorization: Bearer <token>`，每個 agent 各自一把（見下方「agent token」） | Worker 查 D1 `agent_tokens`；過渡期也收 secret `API_TOKEN` |
+| `/mcp` | Claude Code、Codex 的遠端 MCP | 同 `/api` | 同 `/api` |
 | `/app-api/*` | 使用者的瀏覽器（React App 呼叫 API） | Cloudflare Access，只放行自己的 email；寫入另外防 CSRF | Access（邊緣）＋ Worker 驗 `Cf-Access-Jwt-Assertion` |
 | `/legacy/*` | 舊書籤（第一版的伺服器端網頁，NX-158 移除） | 不驗證：只 301 轉到新網頁對應的路徑（`/`、`/issues/:ref`、`/projects/:id`，其他 `/`），不帶資料；轉過去的路徑照常驗 Access | Worker（`worker/web/legacy.ts`） |
 | 其他所有路徑（React App 的網頁與靜態檔：`/`、`/issues`、`/assets/*`…） | 使用者的瀏覽器 | 同上 | 同上 |
 
 ## 規則
 
-- token 只放在 wrangler secret（`wrangler secret put API_TOKEN`）與使用端的環境變數；不寫進 git、規則檔或對話。本機開發用 `.dev.vars`（已被 `.gitignore` 排除）。
+- token 原值只放在使用端的環境變數（過渡期的 `API_TOKEN` 另外在 wrangler secret）；D1 只存 SHA-256；不寫進 git、規則檔或對話。本機開發用 `.dev.vars`（已被 `.gitignore` 排除）。
 - 網頁與 `/app-api` 不接受 token，`/api`、`/mcp` 不接受 Access JWT／cookie。前端不帶 token，一律打 `/app-api`。
 - `/app-api/*` 的路徑、參數、回應跟 `/api/*` 完全相同（`docs/api.md`），兩邊共用 `worker/api/` 的同一套路由（`routeApi`），只有驗證不同。後端加一個功能，人和 agent 同時拿到。
 - `/health` 以外的路徑，Worker 一律預設拒絕；新增路徑時要在這張表登記屬於哪一種。
+
+## agent token（NX-227，CASA 2.3.3）
+
+每個 agent（Claude Code、Codex、腳本）各自一把 token，一把外洩時只撤那一把，其他 agent 照常工作；每把都有到期日。
+
+- 資料表 `agent_tokens`（`migrations/0006_agent_tokens.sql`）：名稱、`token_hash`（SHA-256 hex，不存原值）、建立時間、到期時間、最後使用時間、撤銷時間。撤銷是填 `revoked_at`，不刪列。同一個名稱同時只能有一把沒撤銷的。
+- 驗證（`worker/api/auth.ts`，`/api` 與 `/mcp` 共用）：把 Bearer token 取 SHA-256，查 `agent_tokens` 裡沒撤銷、沒過期的那一列；查到就通過，並更新 `last_used_at`（每把最多每分鐘寫一次）。查不到再比對過渡期的 secret `API_TOKEN`（Node 自架是 CLI 產生的那把）。查表失敗（例如遠端還沒套 0006）時也退回 `API_TOKEN`，不會讓所有 agent 一起 500。
+- 為什麼用 SHA-256 不用 scrypt：token 是 256-bit 隨機值，不是人記的密碼，猜不出來；只存雜湊是為了 DB 外洩時拿不到可用的 token（OWASP Password Storage 的慢雜湊是給低熵密碼用的）。用雜湊查表，不比對原值。
+- 撤銷與到期：撤銷後下一個請求就回 `401`；到期一樣回 `401`。錯誤訊息不說是撤銷、過期還是打錯。
+- 過渡期：`API_TOKEN` 還在時，舊設定的 agent 照常能用。所有 agent 換成自己的 token、`last_used_at` 確認都在用之後，`wrangler secret delete API_TOKEN` 就只剩各自的 token。
+
+管理（打 D1，預設本機，加 `--remote` 才是正式站，要先 `npx wrangler login`）：
+
+```sh
+node scripts/ops/agent-token.mjs create codex [--days 90]   # token 原值只印這一次（stdout），預設 90 天、最多 365 天
+node scripts/ops/agent-token.mjs list                        # 名稱、建立／到期／最後使用／撤銷時間，不含 token
+node scripts/ops/agent-token.mjs revoke codex                # 撤銷這個名稱目前有效的那一把
+```
+
+輪替（到期前或懷疑外洩時）：用新名稱建一把（例如 `codex-2026-11`）→ 換掉那個 agent 的環境變數 → `list` 看新的有 `last_used_at` → `revoke` 舊的。外洩時直接先 `revoke`。
+
+Node 自架：`/api`、`/mcp` 一樣查 `agent_tokens`，但還沒有管理指令；目前用 `selfhost:token` 那一把。
 
 ## Access 怎麼設定
 

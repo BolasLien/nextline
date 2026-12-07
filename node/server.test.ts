@@ -271,12 +271,13 @@ describe('persistent shared core', () => {
     expect(() => openDatabase(f.config)).toThrow(/版本/);
     f.db.prepare('DELETE FROM local_migrations WHERE name=?').run('9999_future.sql');
     const migrationsDir = join(f.dir, 'broken-migrations'); mkdirSync(migrationsDir);
-    for (const row of f.db.prepare('SELECT name FROM local_migrations').all()) {
+    const applied = f.db.prepare('SELECT name FROM local_migrations').all();
+    for (const row of applied) {
       const name = String(row.name); writeFileSync(join(migrationsDir, name), readFileSync(resolve('migrations', name)));
     }
-    writeFileSync(join(migrationsDir, '0006_broken.sql'), 'CREATE TABLE should_rollback (id INTEGER); THIS IS INVALID;');
+    writeFileSync(join(migrationsDir, '9998_broken.sql'), 'CREATE TABLE should_rollback (id INTEGER); THIS IS INVALID;');
     expect(() => openDatabase({ ...f.config, migrationsDir }, true)).toThrow();
     expect(f.db.prepare("SELECT name FROM sqlite_master WHERE name='should_rollback'").get()).toBeUndefined();
-    expect(f.db.prepare('SELECT count(*) AS n FROM local_migrations').get()?.n).toBe(5);
+    expect(f.db.prepare('SELECT count(*) AS n FROM local_migrations').get()?.n).toBe(applied.length);
   });
 });

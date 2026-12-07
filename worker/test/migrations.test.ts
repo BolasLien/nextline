@@ -131,3 +131,23 @@ describe('migration 0005（拿掉 Project 狀態，NX-165）', () => {
     db.exec("INSERT INTO projects (name) VALUES ('C')");
   });
 });
+
+describe('migration 0006（各 agent 自己的 token，NX-227）', () => {
+  it('只新增 agent_tokens，其他表的資料不變；同名只能有一把沒撤銷的', () => {
+    const db = openSqlite(5);
+    db.exec("INSERT INTO projects (id, name) VALUES (1, 'A'); INSERT INTO issues (number, title, status, project_id) VALUES (1, 'x', 'Todo', 1);");
+    const tables = ['issues', 'comments', 'issue_blockers', 'issue_events', 'projects', 'sprints'];
+    const count = (t: string) => db.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get()?.c;
+    const before = tables.map(count);
+    db.exec(MIGRATIONS[5] ?? '');
+    expect(tables.map(count)).toEqual(before);
+    expect(db.prepare('PRAGMA table_info(agent_tokens)').all().map((c) => c.name)).toEqual(['id', 'workspace_id', 'name', 'token_hash', 'created_at', 'expires_at', 'last_used_at', 'revoked_at']);
+    const hash = 'a'.repeat(64);
+    db.exec(`INSERT INTO agent_tokens (name, token_hash) VALUES ('codex', '${hash}')`);
+    expect(() => { db.exec(`INSERT INTO agent_tokens (name, token_hash) VALUES ('codex', '${'b'.repeat(64)}')`); }).toThrow(/UNIQUE/);
+    expect(() => { db.exec("INSERT INTO agent_tokens (name, token_hash) VALUES ('x', 'short')"); }).toThrow(/CHECK/);
+    db.exec("UPDATE agent_tokens SET revoked_at = '2026-11-21T00:00:00.000Z'");
+    db.exec(`INSERT INTO agent_tokens (name, token_hash) VALUES ('codex', '${'b'.repeat(64)}')`);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+});

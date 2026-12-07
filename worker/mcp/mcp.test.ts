@@ -105,6 +105,19 @@ describe('連線與驗證', () => {
     expect((await post(msg)).status).toBe(401);
   });
 
+  it('各 agent 自己的 token：撤銷的那把回 401，其他把照常（NX-227）', async () => {
+    const msg = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+    const hash = async (t: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))), (b) => b.toString(16).padStart(2, '0')).join('');
+    for (const name of ['claude-code', 'codex']) {
+      await env.DB.prepare('INSERT INTO agent_tokens (name, token_hash) VALUES (?, ?)').bind(name, await hash(`t-${name}`)).run();
+    }
+    env = { DB: env.DB };
+    expect((await post(msg, { Authorization: 'Bearer t-codex' })).status).toBe(200);
+    await env.DB.prepare("UPDATE agent_tokens SET revoked_at = '2026-11-21T00:00:00.000Z' WHERE name = 'codex'").run();
+    expect((await post(msg, { Authorization: 'Bearer t-codex' })).status).toBe(401);
+    expect((await post(msg, { Authorization: 'Bearer t-claude-code' })).status).toBe(200);
+  });
+
   it('沒帶 token 不能寫入', async () => {
     const res = await post(
       { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'save_issue', arguments: { title: 'x' } } },

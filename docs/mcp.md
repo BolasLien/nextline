@@ -3,14 +3,14 @@
 給 Claude Code、Codex 讀寫 Nextline 的票。從 Linear 換過來的設定與工具差異見[Linear 相容與匯入附錄](#linear-compat)。
 
 - 網址：Node 自架預設是 `http://127.0.0.1:3000/mcp`（部署到 HTTPS 或 Cloudflare 時換成自己的網址），Streamable HTTP，只收 `POST`（`GET`、`DELETE` 回 `405`）。
-- 驗證跟 `/api` 一樣：`Authorization: Bearer <token>`，比對 secret `API_TOKEN`（見 `docs/auth.md`）。沒帶、帶錯或 Worker 沒設 `API_TOKEN`，回 `401`。
+- 驗證跟 `/api` 一樣：`Authorization: Bearer <token>`，每個 agent 用自己的 token（`docs/auth.md`「agent token」）；過渡期也收 secret `API_TOKEN`。沒帶、帶錯、已撤銷或過期，回 `401`。
 - 無狀態：不發 session id，每個請求各自處理，回 JSON（不開 SSE）。
 - 實作：`worker/mcp/`，用官方 `@modelcontextprotocol/sdk` 的 `WebStandardStreamableHTTPServerTransport`；工具直接呼叫 `worker/api/` 的函式。
 - 工具回傳：成功時 `content[0].text` 是 JSON；找不到、參數不對、名稱重複時 `isError: true`，`text` 是中文錯誤說明。
 
 ## 連線設定
 
-token 只放環境變數 `NEXTLINE_API_TOKEN`（例如寫在 `~/.zshenv`），不要寫進設定檔、repo 或對話。值是 `npm run --silent selfhost:token` 印出的 token（Cloudflare 跑法則是 Worker 的 secret `API_TOKEN`）。
+token 只放環境變數 `NEXTLINE_API_TOKEN`（例如寫在 `~/.zshenv`），不要寫進設定檔、repo 或對話。Cloudflare 跑法每個 agent 用 `node scripts/ops/agent-token.mjs create <名稱> --remote` 各建一把（例如 `claude-code`、`codex`），不要共用；過渡期舊的共用值（secret `API_TOKEN`）也還能用。Node 自架目前用 `npm run --silent selfhost:token` 印出的 token。
 
 ### Claude Code
 

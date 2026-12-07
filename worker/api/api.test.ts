@@ -92,6 +92,76 @@ describe('token 驗證', () => {
   });
 });
 
+describe('各 agent 自己的 token（NX-227）', () => {
+  async function sha256Hex(text: string): Promise<string> {
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function addToken(name: string, token: string, expiresAt: string | null = null): Promise<void> {
+    await env.DB.prepare('INSERT INTO agent_tokens (name, token_hash, expires_at) VALUES (?, ?, ?)').bind(name, await sha256Hex(token), expiresAt).run();
+  }
+  const as = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const row = (name: string) => env.DB.prepare('SELECT last_used_at, revoked_at FROM agent_tokens WHERE name = ?').bind(name).first<{ last_used_at: string | null; revoked_at: string | null }>();
+
+  beforeEach(async () => {
+    env = { DB: env.DB };
+    await addToken('claude-code', 'token-claude-code');
+    await addToken('codex', 'token-codex');
+  });
+
+  it('撤銷一把後，那把打 /api 回 401，其他把照常 200', async () => {
+    expect((await call('GET', '/api/issues', undefined, as('token-claude-code'))).status).toBe(200);
+    expect((await call('GET', '/api/issues', undefined, as('token-codex'))).status).toBe(200);
+    await env.DB.prepare("UPDATE agent_tokens SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE name = 'codex'").run();
+    const revoked = await call('GET', '/api/issues', undefined, as('token-codex'));
+    expect(revoked.status).toBe(401);
+    expect(revoked.res.headers.get('WWW-Authenticate')).toBe('Bearer');
+    expect((await call('POST', '/api/issues', { title: 'x' }, as('token-codex'))).status).toBe(401);
+    expect((await call('GET', '/api/issues', undefined, as('token-claude-code'))).status).toBe(200);
+    expect((await call('POST', '/api/issues', { title: 'y' }, as('token-claude-code'))).status).toBe(201);
+  });
+
+  it('過期的 token 回 401，還沒到期的 200', async () => {
+    await addToken('old', 'token-old', '2026-01-01T00:00:00.000Z');
+    await addToken('new', 'token-new', '2999-01-01T00:00:00.000Z');
+    expect((await call('GET', '/api/issues', undefined, as('token-old'))).status).toBe(401);
+    expect((await call('GET', '/api/issues', undefined, as('token-new'))).status).toBe(200);
+  });
+
+  it('記錄最後使用時間；DB 只存雜湊，不存原值', async () => {
+    expect((await row('codex'))?.last_used_at).toBeNull();
+    await call('GET', '/api/issues', undefined, as('token-codex'));
+    expect((await row('codex'))?.last_used_at).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect((await row('claude-code'))?.last_used_at).toBeNull();
+    const stored = await env.DB.prepare('SELECT token_hash FROM agent_tokens').all<{ token_hash: string }>();
+    expect(stored.results.map((r) => r.token_hash)).not.toContain('token-codex');
+  });
+
+  it('同一個名稱同時只能有一把有效的；撤銷後可以再建同名的', async () => {
+    await expect(addToken('codex', 'token-codex-2')).rejects.toThrow();
+    await env.DB.prepare("UPDATE agent_tokens SET revoked_at = '2026-11-21T00:00:00.000Z' WHERE name = 'codex'").run();
+    await addToken('codex', 'token-codex-2');
+    expect((await call('GET', '/api/issues', undefined, as('token-codex-2'))).status).toBe(200);
+    expect((await call('GET', '/api/issues', undefined, as('token-codex'))).status).toBe(401);
+  });
+
+  it('過渡期：API_TOKEN 仍然有效；拿掉 secret 後只剩各自的 token', async () => {
+    env = { DB: env.DB, API_TOKEN: TOKEN };
+    expect((await call('GET', '/api/issues')).status).toBe(200);
+    expect((await call('GET', '/api/issues', undefined, as('token-codex'))).status).toBe(200);
+    env = { DB: env.DB };
+    expect((await call('GET', '/api/issues')).status).toBe(401);
+    expect((await call('GET', '/api/issues', undefined, as('token-codex'))).status).toBe(200);
+  });
+
+  it('資料庫還沒有 agent_tokens 表（先部署、後 migration）時，API_TOKEN 照常可用', async () => {
+    await env.DB.prepare('DROP TABLE agent_tokens').run();
+    env = { DB: env.DB, API_TOKEN: TOKEN };
+    expect((await call('GET', '/api/issues')).status).toBe(200);
+    expect((await call('GET', '/api/issues', undefined, as('token-codex'))).status).toBe(401);
+  });
+});
+
 describe('新增票', () => {
   it('自動編號 NX-1、NX-2', async () => {
     const a = await newIssue({ title: '第一張' });

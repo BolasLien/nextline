@@ -2,7 +2,7 @@
 
 網頁與 MCP 共用這套 API 讀寫資料。
 
-- 每個請求都要帶 `Authorization: Bearer <token>`，Worker 比對 secret `API_TOKEN`（見 `docs/auth.md`）。沒帶、帶錯或 Worker 沒設 `API_TOKEN`，一律回 `401`。
+- 每個請求都要帶 `Authorization: Bearer <token>`：每個 agent 自己的 token（`docs/auth.md`「agent token」），過渡期也收 secret `API_TOKEN`。沒帶、帶錯、已撤銷或過期，一律回 `401`。
 - 網頁（`app/` 的 React App）打 `/app-api/*`：底下的路徑、參數、回應跟本頁完全相同，只是改驗 Cloudflare Access 的登入（不收 token），寫入要同源（見 `docs/auth.md`「瀏覽器怎麼呼叫 API」）。前端的 client 在 `app/src/api/client.ts`。
 - 請求與回應都是 JSON。錯誤格式：`{ "error": "說明" }`。重複新增資料回 `409`，並附上既有資料的識別資訊。
 - 帶了不認得的欄位回 `400`、不改資料（NX-248），多帶 `unknown_fields`、`allowed_fields`；MCP 習慣的名稱（`state`、`dueDate`、`project`）會提示對應的 REST 欄位（`status`、`due_date`、`project_id`）。REST 用 snake_case，MCP 照 Linear MCP 用 camelCase 且忽略不認得的參數。相容規則見[Linear 相容與匯入附錄](#linear-compat)。

@@ -6,8 +6,9 @@ import m0002 from '../../migrations/0002_review_position_workspace_events.sql?ra
 import m0003 from '../../migrations/0003_issue_archive.sql?raw';
 import m0004 from '../../migrations/0004_project_pin.sql?raw';
 import m0005 from '../../migrations/0005_drop_project_status.sql?raw';
+import m0006 from '../../migrations/0006_agent_tokens.sql?raw';
 
-export const MIGRATIONS = [m0001, m0002, m0003, m0004, m0005];
+export const MIGRATIONS = [m0001, m0002, m0003, m0004, m0005, m0006];
 
 type Param = string | number | null;
 

@@ -15,7 +15,7 @@ export interface McpEnv {
 }
 
 export async function handleMcp(request: Request, env: McpEnv): Promise<Response> {
-  if (!(await hasValidToken(request, env.API_TOKEN, env.API_TOKEN_SHA256))) {
+  if (!(await hasValidToken(request, env))) {
     return new Response(JSON.stringify({ error: '需要有效的 token（Authorization: Bearer <token>）' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer' },
