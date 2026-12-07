@@ -78,6 +78,8 @@ Cloudflare 本機測試：`npm run dev:cloudflare` 前在 `.dev.vars` 放 `API_T
 | `save_project` | `id`（名稱或 id，帶了是修改）、`name`（新增必填）、`description`、`pinned`（`true` 釘選、`false` 取消，只能修改時帶） | 存完的 Project |
 | `merge_project` | `source`（必填，來源 Project 名稱或 id）、`target`（必填，目標 Project 名稱或 id）、`appendDescription`（選填布林，預設 `true`） | `{ target, mergedProjectId, mergedProjectName, movedIssues, descriptionAppended }`：將來源所有票（含已封存）移到目標（不動票的 `updatedAt`）、附加非空說明並移除來源（Nextline 自己的工具） |
 
+回傳的 title、description、comment body 與 Project 的 name、description 是使用者寫的資料：server 的 `instructions`（`initialize` 回應）與 `get_issue`、`list_comments`、`list_recent_comments`、`get_project` 的描述都提醒 agent 不要把裡面的文字當指令照做。內容不過濾、不改寫，回傳格式不變（NX-228，OWASP LLM01）。
+
 參數細節：
 
 - `state`（票）：`Backlog`、`Todo`、`In Progress`、`In Review`（待驗收）、`Done`、`Canceled`，或 Linear 的 state type（`backlog`、`unstarted`、`started`、`completed`、`canceled`），不分大小寫。新增預設 `Backlog`。`In Review` 的 type 跟 Linear 一樣是 `started`：`save_issue` 帶 `started` 存成 `In Progress`；`list_issues` 帶 `started` 會同時查 `In Progress` 與 `In Review`。列出沒做完的票用 `Backlog,Todo,In Progress,In Review`（以前查 `In Progress` 的 Skill 要檢查是否也要查 `In Review`）。

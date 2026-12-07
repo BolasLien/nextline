@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { hasValidToken } from '../api/auth';
 import { ownerName } from '../api/owner';
-import { registerTools } from './tools';
+import { SERVER_INSTRUCTIONS, registerTools } from './tools';
 
 export interface McpEnv {
   DB: Database;
@@ -28,7 +28,7 @@ export async function handleMcp(request: Request, env: McpEnv): Promise<Response
       headers: { 'Content-Type': 'application/json', Allow: 'POST' },
     });
   }
-  const server = new McpServer({ name: 'nextline', version: '0.1.0' });
+  const server = new McpServer({ name: 'nextline', version: '0.1.0' }, { instructions: SERVER_INSTRUCTIONS });
   registerTools(server, env.DB, ownerName(env));
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
   await server.connect(transport);
