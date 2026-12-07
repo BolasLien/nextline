@@ -1,0 +1,20 @@
+# 每週檢查 npm 依賴與 GitHub Actions 的新版；小版本與修補版合成一個 PR，減少要看的 PR 數量。
+# 有漏洞的依賴另外由 Dependabot security updates 即時開 PR，不受這裡的排程限制。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ['*']

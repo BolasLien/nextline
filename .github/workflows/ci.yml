@@ -1,0 +1,30 @@
+# PR 與 push main 時跑 npm run verify（typecheck、lint、Vitest、本機 workerd D1 測試），讓改動合併前就知道有沒有壞。
+# 只需要讀程式碼，權限只開 contents: read。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
