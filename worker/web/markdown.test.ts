@@ -15,6 +15,12 @@ describe('renderMarkdown：防 XSS', () => {
     expect(html).toContain('點我');
   });
 
+  it('拒絕斜線加反斜線開頭的連結，保留一般站內連結', () => {
+    expect(renderMarkdown('[文字](/\\example.test) [站內](/issues/NX-1)')).toBe(
+      '<p>文字 <a href="/issues/NX-1" rel="noopener noreferrer">站內</a></p>',
+    );
+  });
+
   it('連結文字與網址裡的引號被跳脫，跳不出屬性', () => {
     const html = renderMarkdown('[a"onmouseover="x](https://e.com/"onclick="x)');
     expect(html).not.toMatch(/ on\w+="/);

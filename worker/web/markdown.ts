@@ -15,7 +15,7 @@ export function escapeHtml(text: string): string {
 
 export function safeHref(raw: string): string | null {
   const url = raw.trim();
-  if (/^(https?:|mailto:)/i.test(url) || /^\/(?!\/)/.test(url) || url.startsWith('#')) return url;
+  if (/^(https?:|mailto:)/i.test(url) || /^\/(?![/\\])/.test(url) || url.startsWith('#')) return url;
   return null;
 }
 

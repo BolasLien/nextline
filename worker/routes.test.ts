@@ -65,6 +65,37 @@ async function browser(method: string, path: string, opts: { jwt?: string; body?
 
 const sameOrigin = { Origin: SITE, 'Sec-Fetch-Site': 'same-origin' };
 
+describe('Worker 共用回應標頭與請求日誌', () => {
+  it.each([
+    ['/health', 200],
+    ['/api/issues', 401],
+    ['/app-api/issues', 401],
+    ['/mcp', 401],
+    ['/legacy/issues/NX-1', 301],
+    ['/', 403],
+  ])('%s 回 %i 並附上兩個標頭', async (path, status) => {
+    const response = await call(path);
+    expect(response.status).toBe(status);
+    expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
+  it('只輸出方法、路徑與狀態碼', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      const response = await call('/api/issues?query=sample', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer sample', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'sample' }),
+      });
+      expect(response.status).toBe(401);
+      expect(log.mock.calls).toEqual([[{ method: 'POST', path: '/api/issues', status: 401 }]]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
 describe('/app-api：瀏覽器帶 Access JWT', () => {
   it('有效的 JWT：讀寫都跟 /api 同一套', async () => {
     const jwt = await signJwt(keys.privateKey);

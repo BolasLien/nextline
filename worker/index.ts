@@ -24,9 +24,15 @@ export interface Env {
 export default {
   async fetch(request, env): Promise<Response> {
     const core = { ...env, DB: new D1Adapter(env.DB) };
-    return routeRequest(request, core, {
+    const routed = await routeRequest(request, core, {
       browserApi: (req, url) => handleBrowserApi(req, core, url),
       page: (req, url) => handleSpa(req, env, url),
     });
+    // 轉址等回應的 headers 可能不可修改，重建時保留原本的狀態、標頭與 body stream。
+    const response = new Response(routed.body, routed);
+    response.headers.set('Strict-Transport-Security', 'max-age=31536000');
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+    console.info({ method: request.method, path: new URL(request.url).pathname, status: response.status });
+    return response;
   },
 } satisfies ExportedHandler<Env>;

@@ -5,6 +5,13 @@
   "compatibility_date": "2026-10-01",
   // 部署到自己的 Cloudflare 帳號時，把下面 vars 與 d1_databases 的佔位值換成自己的（docs/auth.md）。
   "workers_dev": true,
+  // 只收 Worker 自訂的請求日誌，關閉會附上完整請求網址的 invocation logs。
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
+  },
   // 前端（app/，Vite + React）建置到 dist/client，由同一個 Worker 提供（docs/auth.md「新網頁」）。
   // run_worker_first = true：每個請求都先進 Worker，/api、/app-api、/mcp、/health、/legacy 由 Worker 處理，
   // 其他路徑先驗 Access JWT 再交給 ASSETS；找不到的檔案回 index.html（SPA fallback）。
