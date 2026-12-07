@@ -8,7 +8,7 @@ import { routeApi } from '../worker/api';
 import { isSafeMethod, isSameOrigin } from '../worker/web/csrf';
 import { LocalAuth, sessionCookie } from './auth';
 import type { Config } from './config';
-import { ownerName } from '../worker/api/owner';
+import { ownerName, ownerWriter } from '../worker/api/owner';
 
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 const reject = (status: number, error: string) => Response.json({ error }, { status });
@@ -104,7 +104,7 @@ export function createNodeServer(config: Config, db: DatabaseSync) {
       browserApi: (req, browserUrl) => {
         if (!auth.authenticated(req)) return Promise.resolve(reject(401, '登入已過期，請重新登入。'));
         if (!isSafeMethod(req.method) && !isSameOrigin(req, browserUrl)) return Promise.resolve(reject(403, '請從 Nextline 網頁送出。'));
-        return routeApi(req, adapter, browserUrl, owner);
+        return routeApi(req, adapter, browserUrl, ownerWriter(owner));
       },
     });
   }

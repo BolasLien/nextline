@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { testApp as worker, type TestEnv as Env } from '../test/app';
 import { createDatabase, type TestDatabase } from '../test/database';
+import { routeApi } from './index';
+import { ownerWriter } from './owner';
 import { computeStats, type StatsResponse } from './stats';
 
 const TOKEN = 'test-token';
@@ -27,6 +29,13 @@ async function call(
   const res = await worker.fetch(new Request(`https://x${path}`, init), env);
   const json: unknown = await res.json();
   return { status: res.status, body: json as Record<string, unknown> };
+}
+
+// 網頁（/app-api）的寫入：author／actor 由伺服器設成 owner（NX-233）；token 不能用 你 的名字。
+async function asOwner(method: string, path: string, body: unknown): Promise<void> {
+  const req = new Request(`https://x${path}`, { method, body: JSON.stringify(body) });
+  const res = await routeApi(req, database.db, new URL(req.url), ownerWriter('你'));
+  expect(res.ok).toBe(true);
 }
 
 describe('GET /api/stats', () => {
@@ -108,7 +117,7 @@ describe('GET /api/stats', () => {
       created_at: '2026-11-26T01:00:00Z',
       completed_at: '2026-11-26T02:00:00Z',
     });
-    await call('PATCH', `/api/issues/${String(archived.body.identifier)}`, { archived: true, actor: '你' });
+    await asOwner('PATCH', `/api/issues/${String(archived.body.identifier)}`, { archived: true });
 
     // 6) 一張待驗收票
     const review = await call('POST', '/api/issues', {
@@ -119,8 +128,7 @@ describe('GET /api/stats', () => {
     });
 
     // 留言：你 在台北 10:00（UTC 02:00）留 1 則；my-agent 在台北 01:30（UTC 前一天 17:30）留 2 則
-    await call('POST', `/api/issues/${String(i1.body.identifier)}/comments`, {
-      author: '你',
+    await asOwner('POST', `/api/issues/${String(i1.body.identifier)}/comments`, {
       body: '看起來不錯',
       created_at: '2026-11-26T02:00:00Z',
     });

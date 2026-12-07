@@ -10,6 +10,7 @@
 
 /* global document, getComputedStyle -- page.evaluate 裡的程式在瀏覽器跑 */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +24,8 @@ mkdirSync(outDir, { recursive: true });
 mkdirSync(persist, { recursive: true });
 const PORT = Number(process.env.E2E_PORT ?? 8796);
 const BASE = `http://localhost:${String(PORT)}`;
+// agent 的寫入（comment author、變更紀錄 actor 不是 owner）走 /api＋這把 token；/app-api 一律記成 owner（NX-233）。
+const AGENT_TOKEN = randomBytes(32).toString('hex');
 
 const results = [];
 function step(name, ok, detail = {}) {
@@ -43,7 +46,7 @@ if (migrate.status !== 0) {
   throw new Error('本機 D1 migration 失敗');
 }
 
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false'], {
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false', '--var', `API_TOKEN:${AGENT_TOKEN}`], {
   cwd: repo,
   env: { ...process.env, CI: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -77,6 +80,17 @@ async function api(method, path, body) {
   return json;
 }
 
+async function agentApi(method, path, body) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AGENT_TOKEN}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`${method} /api${path} → ${String(res.status)} ${JSON.stringify(json)}`);
+  return json;
+}
+
 const LONG_PATH = '~/Documents/github/nextline/docs/design/system/overview.html';
 const LONG_URL = 'https://nextline.example.com/issues/NX-161?peek=NX-161&tab=history&from=board-column-in-review-very-long-query';
 const NEXT = `Bolas 打開 ${LONG_PATH} 對照 ${LONG_URL} 驗收`;
@@ -84,7 +98,8 @@ const NEXT = `Bolas 打開 ${LONG_PATH} 對照 ${LONG_URL} 驗收`;
 async function seed() {
   const project = await api('POST', '/projects', { name: 'Nextline 第二版：可商用' });
   const mk = (title, status, extra = {}) => api('POST', '/issues', { title, status, project_id: project.id, ...extra });
-  const say = (issue, author, body) => api('POST', `/issues/${issue.identifier}/comments`, { author, body });
+  // owner（你）的話走網頁（/app-api），agent 的話走 /api（NX-233）
+  const say = (issue, author, body) => (author === '你' ? api : agentApi)('POST', `/issues/${issue.identifier}/comments`, { author, body });
   const desc = [
     '## 驗收',
     `原型在 \`${LONG_PATH}\`，正式站 ${LONG_URL}`,

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { testApp as worker, type TestEnv as Env } from '../test/app';
 import { createDatabase, type TestDatabase } from '../test/database';
+import { routeApi } from './index';
+import { ownerWriter } from './owner';
 
 const TOKEN = 'test-token';
 let env: Env;
@@ -31,6 +33,16 @@ async function call(
   const text = await res.text();
   const isJson = res.headers.get('Content-Type')?.includes('application/json') ?? false;
   return { status: res.status, body: (isJson ? JSON.parse(text) : {}) as Json, res };
+}
+
+// 網頁（/app-api）的寫入：comment author、變更紀錄 actor 由伺服器設成 owner（NX-233）。
+// 直接走 /api 與 /app-api 共用的路由（routeApi），省掉 Access JWT；JWT 與 CSRF 在 ../routes.test.ts 測。
+async function asOwner(method: string, path: string, body?: unknown, owner = '你'): Promise<{ status: number; body: Json }> {
+  const init: RequestInit = { method };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  const req = new Request(`https://x${path}`, init);
+  const res = await routeApi(req, database.db, new URL(req.url), ownerWriter(owner));
+  return { status: res.status, body: await res.json<Json>() };
 }
 
 async function newIssue(fields: Json = {}): Promise<Json> {
@@ -464,9 +476,9 @@ describe('blocked by', () => {
 describe('comment', () => {
   it('新增、列出、修改', async () => {
     await newIssue({ legacy_identifier: 'ABC-150' });
-    const c1 = await call('POST', '/api/issues/NX-1/comments', { author: 'Bolas', body: '第一則' });
+    const c1 = await asOwner('POST', '/api/issues/NX-1/comments', { body: '第一則' });
     expect(c1.status).toBe(201);
-    expect(c1.body).toMatchObject({ issue_number: 1, author: 'Bolas', body: '第一則' });
+    expect(c1.body).toMatchObject({ issue_number: 1, author: '你', body: '第一則' });
     await call('POST', '/api/issues/ABC-150/comments', { author: '阿澈', body: '第二則' });
 
     const list = (await call('GET', '/api/issues/NX-1/comments')).body.comments as Json[];
@@ -479,18 +491,54 @@ describe('comment', () => {
     expect((await call('GET', `/api/comments/${id}`)).body.body).toBe('改過了');
   });
 
-  it('你 在待驗收的票留言 → 移到 Todo，寫一筆變更紀錄，可以還原（NX-287）', async () => {
+  it('你 在網頁（/app-api）回覆待驗收的票 → 移到 Todo，寫一筆變更紀錄，可以還原（NX-287／NX-233）', async () => {
     await newIssue({ status: 'In Review' });
-    expect((await call('POST', '/api/issues/NX-1/comments', { author: '你', body: '1.1 2.1' })).status).toBe(201);
+    // 網頁帶什麼 author 都一樣，伺服器設成 owner
+    const posted = await asOwner('POST', '/api/issues/NX-1/comments', { author: 'nextline agent', body: '1.1 2.1' });
+    expect(posted.status).toBe(201);
+    expect(posted.body.author).toBe('你');
     expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('Todo');
     const events = (await call('GET', '/api/issues/NX-1/events')).body.events as Json[];
     const moved = events.filter((e) => e.field === 'status');
     expect(moved).toHaveLength(1);
     expect(moved[0]).toMatchObject({ from_value: 'In Review', to_value: 'Todo', actor: '你' });
 
-    const reverted = await call('POST', `/api/issues/NX-1/events/${String(moved[0]?.id)}/revert`, { actor: '你' });
+    const reverted = await asOwner('POST', `/api/issues/NX-1/events/${String(moved[0]?.id)}/revert`, { actor: 'mcp' });
     expect(reverted.status).toBe(200);
+    expect(reverted.body.event).toMatchObject({ actor: '你' });
     expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('In Review');
+  });
+
+  it('token（/api）用 owner 的名字寫 comment 或 actor → 403，不寫入、不退回（NX-233）', async () => {
+    await newIssue({ status: 'In Review' });
+    await newIssue();
+    const writes: [string, string, Json][] = [];
+    for (const name of ['你', ' 你 ', '你\t']) {
+      writes.push(
+        ['POST', '/api/issues/NX-1/comments', { author: name, body: '冒名' }],
+        ['PATCH', '/api/issues/NX-1', { status: 'Done', actor: name }],
+        ['POST', '/api/issues/NX-1/blockers', { blocked_by: 'NX-2', actor: name }],
+      );
+    }
+    for (const [method, path, body] of writes) {
+      const r = await call(method, path, body);
+      expect(r.status, `${method} ${path} ${JSON.stringify(body)}`).toBe(403);
+      expect(r.body.error).toContain('只能從網頁登入使用');
+    }
+    // 移除 blocked by 用 query 帶 actor；還原用 body
+    expect((await call('POST', '/api/issues/NX-1/blockers', { blocked_by: 'NX-2', actor: '阿澈' })).status).toBe(201);
+    expect((await call('DELETE', '/api/issues/NX-1/blockers/NX-2?actor=你')).status).toBe(403);
+    const [added] = (await call('GET', '/api/issues/NX-1/events')).body.events as Json[];
+    expect((await call('POST', `/api/issues/NX-1/events/${String(added?.id)}/revert`, { actor: '你' })).status).toBe(403);
+
+    const issue = (await call('GET', '/api/issues/NX-1')).body;
+    expect(issue.status).toBe('In Review');
+    expect((issue.blocked_by as Json[]).map((b) => b.identifier)).toEqual(['NX-2']);
+    expect((await call('GET', '/api/issues/NX-1/comments')).body.comments).toEqual([]);
+    expect(((await call('GET', '/api/issues/NX-1/events')).body.events as Json[]).map((e) => e.actor)).toEqual(['阿澈']);
+    // 沒帶 actor 照舊是 api；agent 自己的名字照常寫入
+    expect((await call('PATCH', '/api/issues/NX-2', { title: '改標題' })).status).toBe(200);
+    expect((await call('POST', '/api/issues/NX-2/comments', { author: 'nextline agent', body: '回報' })).status).toBe(201);
   });
 
   it('agent 留言、搬家匯入、不是待驗收的票留言 → 狀態不變（NX-221）', async () => {
@@ -498,12 +546,13 @@ describe('comment', () => {
     for (const author of ['nextline agent', '阿澈', 'mcp', 'api']) {
       await call('POST', '/api/issues/NX-1/comments', { author, body: `${author} 的回報` });
     }
-    await call('POST', '/api/issues/NX-1/comments', { author: '你', body: '從 Linear 搬來', linear_id: 'lin-1' });
+    await call('POST', '/api/issues/NX-1/comments', { author: 'nextline agent', body: '從 Linear 搬來', linear_id: 'lin-1' });
+    await asOwner('POST', '/api/issues/NX-1/comments', { body: '從 Linear 搬來', linear_id: 'lin-2' });
     expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('In Review');
 
     for (const status of ['Backlog', 'Todo', 'In Progress', 'Done', 'Canceled']) {
       const issue = await newIssue({ status });
-      await call('POST', `/api/issues/${String(issue.identifier)}/comments`, { author: '你', body: '看一下' });
+      await asOwner('POST', `/api/issues/${String(issue.identifier)}/comments`, { body: '看一下' });
       expect((await call('GET', `/api/issues/${String(issue.identifier)}`)).body.status).toBe(status);
     }
     const statusEvents = (await call('GET', '/api/issues/NX-1/events')).body.events as Json[];
@@ -516,21 +565,17 @@ describe('comment', () => {
     expect((await call('GET', '/api/owner')).body).toEqual({ name: '你' });
   });
 
-  it('沒設定 OWNER_NAME 時，作者寫 Bolas 的留言不會把待驗收的票交回（NX-244）', async () => {
-    await newIssue({ status: 'In Review' });
-    await call('POST', '/api/issues/NX-1/comments', { author: 'Bolas', body: '好' });
-    expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('In Review');
-  });
-
-  it('設定 OWNER_NAME 後，只有這個名字回覆待驗收的票會交回 Todo；你、agent 不會（NX-244／NX-287）', async () => {
+  it('設定 OWNER_NAME 後，token 用「你」、agent 名字不會交回 Todo，用 Alice 回 403；網頁回覆才會（NX-244／NX-287／NX-233）', async () => {
     env = { ...env, OWNER_NAME: ' Alice ' };
     expect((await call('GET', '/api/owner')).body).toEqual({ name: 'Alice' });
     await newIssue({ status: 'In Review' });
     for (const author of ['Bolas', 'nextline agent', 'mcp']) {
-      await call('POST', '/api/issues/NX-1/comments', { author, body: `${author} 的回報` });
+      expect((await call('POST', '/api/issues/NX-1/comments', { author, body: `${author} 的回報` })).status).toBe(201);
     }
+    expect((await call('POST', '/api/issues/NX-1/comments', { author: 'Alice', body: '冒名' })).status).toBe(403);
+    expect((await call('POST', '/api/issues/NX-1/comments', { author: ' aLICE\t', body: '冒名' })).status).toBe(403);
     expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('In Review');
-    await call('POST', '/api/issues/NX-1/comments', { author: 'Alice', body: '選 1' });
+    await asOwner('POST', '/api/issues/NX-1/comments', { body: '選 1' }, 'Alice');
     expect((await call('GET', '/api/issues/NX-1')).body.status).toBe('Todo');
     const moved = ((await call('GET', '/api/issues/NX-1/events')).body.events as Json[]).filter((e) => e.field === 'status');
     expect(moved).toEqual([expect.objectContaining({ from_value: 'In Review', to_value: 'Todo', actor: 'Alice' })]);
@@ -543,19 +588,19 @@ describe('comment', () => {
     await newIssue();
     expect((await call('PATCH', '/api/issues/NX-4', { archived: true })).status).toBe(200);
     const T = (h: number) => `2026-11-10T${String(h).padStart(2, '0')}:00:00.000Z`;
-    await call('POST', '/api/issues/NX-1/comments', { author: 'Bolas', body: '太舊', created_at: T(1) });
-    await call('POST', '/api/issues/NX-2/comments', { author: 'Bolas', body: 'Done 的票', created_at: T(3) });
-    await call('POST', '/api/issues/NX-4/comments', { author: 'Bolas', body: '封存的票', created_at: T(4) });
+    await asOwner('POST', '/api/issues/NX-1/comments', { body: '太舊', created_at: T(1) });
+    await asOwner('POST', '/api/issues/NX-2/comments', { body: 'Done 的票', created_at: T(3) });
+    await asOwner('POST', '/api/issues/NX-4/comments', { body: '封存的票', created_at: T(4) });
     await call('POST', '/api/issues/NX-3/comments', { author: '阿澈', body: 'Canceled 的票', created_at: T(5) });
-    await call('POST', '/api/issues/NX-1/comments', { author: 'Bolas', body: '剛好在下界', created_at: T(2) });
+    await asOwner('POST', '/api/issues/NX-1/comments', { body: '剛好在下界', created_at: T(2) });
 
     const res = await call('GET', `/api/comments?created_since=${T(2)}`);
     expect(res.status).toBe(200);
     const listed = res.body.comments as Json[];
     expect(listed.map((c) => [c.identifier, c.author, c.body, c.created_at])).toEqual([
-      ['NX-1', 'Bolas', '剛好在下界', T(2)],
-      ['NX-2', 'Bolas', 'Done 的票', T(3)],
-      ['NX-4', 'Bolas', '封存的票', T(4)],
+      ['NX-1', '你', '剛好在下界', T(2)],
+      ['NX-2', '你', 'Done 的票', T(3)],
+      ['NX-4', '你', '封存的票', T(4)],
       ['NX-3', '阿澈', 'Canceled 的票', T(5)],
     ]);
     expect(res.body).toMatchObject({ limit: 50, offset: 0, has_more: false });
@@ -575,7 +620,7 @@ describe('comment', () => {
   it('GET /api/comments：created_before、分頁、缺少或格式錯誤回 400', async () => {
     await newIssue();
     for (let h = 1; h <= 5; h++) {
-      await call('POST', '/api/issues/NX-1/comments', { author: 'Bolas', body: `第 ${String(h)} 則`, created_at: `2026-11-10T0${String(h)}:00:00Z` });
+      await asOwner('POST', '/api/issues/NX-1/comments', { body: `第 ${String(h)} 則`, created_at: `2026-11-10T0${String(h)}:00:00Z` });
     }
     const between = await call('GET', '/api/comments?created_since=2026-11-10T02:00:00Z&created_before=2026-11-10T04:00:00Z');
     expect((between.body.comments as Json[]).map((c) => c.body)).toEqual(['第 2 則', '第 3 則']);
@@ -594,11 +639,11 @@ describe('comment', () => {
   it('缺 author／body 回 400；票不存在回 404；linear_id 重複回 409', async () => {
     await newIssue();
     expect((await call('POST', '/api/issues/NX-1/comments', { body: 'x' })).status).toBe(400);
-    expect((await call('POST', '/api/issues/NX-1/comments', { author: 'Bolas' })).status).toBe(400);
-    expect((await call('POST', '/api/issues/NX-9/comments', { author: 'Bolas', body: 'x' })).status).toBe(404);
-    const first = await call('POST', '/api/issues/NX-1/comments', { author: 'Bolas', body: 'x', linear_id: 'lin-1' });
+    expect((await call('POST', '/api/issues/NX-1/comments', { author: '阿澈' })).status).toBe(400);
+    expect((await call('POST', '/api/issues/NX-9/comments', { author: '阿澈', body: 'x' })).status).toBe(404);
+    const first = await call('POST', '/api/issues/NX-1/comments', { author: '阿澈', body: 'x', linear_id: 'lin-1' });
     expect(first.status).toBe(201);
-    const dup = await call('POST', '/api/issues/NX-1/comments', { author: 'Bolas', body: 'x', linear_id: 'lin-1' });
+    const dup = await call('POST', '/api/issues/NX-1/comments', { author: '阿澈', body: 'x', linear_id: 'lin-1' });
     expect(dup.status).toBe(409);
     expect(dup.body.id).toBe(first.body.id);
     expect((await call('GET', '/api/comments/999')).status).toBe(404);
@@ -611,9 +656,9 @@ describe('comment', () => {
     expect((await call('GET', '/api/issues/NX-1')).body.next_step).toBeNull();
     await call('POST', '/api/issues/NX-1/comments', { author: '阿澈', body: '做完了\n下一步：Bolas 驗收' });
     await call('POST', '/api/issues/NX-2/comments', { author: '阿澈', body: '下一步：舊的', created_at: '2026-11-01T00:00:00Z' });
-    await call('POST', '/api/issues/NX-2/comments', { author: 'Bolas', body: '**下一步：** 派給 agent', created_at: '2026-11-02T00:00:00Z' });
+    await asOwner('POST', '/api/issues/NX-2/comments', { body: '**下一步：** 派給 agent', created_at: '2026-11-02T00:00:00Z' });
     await call('POST', '/api/issues/NX-3/comments', { author: '阿澈', body: '下一步：被蓋掉', created_at: '2026-11-01T00:00:00Z' });
-    await call('POST', '/api/issues/NX-3/comments', { author: 'Bolas', body: '只是補充', created_at: '2026-11-02T00:00:00Z' });
+    await asOwner('POST', '/api/issues/NX-3/comments', { body: '只是補充', created_at: '2026-11-02T00:00:00Z' });
 
     expect((await call('GET', '/api/issues/NX-1')).body.next_step).toBe('Bolas 驗收');
     const list = (await call('GET', '/api/issues?sort=position')).body.issues as Json[];
@@ -862,10 +907,10 @@ describe('變更紀錄：blocked by 與還原', () => {
     await newIssue();
     await call('POST', '/api/issues/NX-1/blockers', { blocked_by: 'NX-2', actor: '阿澈' });
     await call('POST', '/api/issues/NX-1/blockers', { blocked_by: 'NX-2', actor: '阿澈' });
-    await call('DELETE', '/api/issues/NX-1/blockers/NX-2?actor=Bolas');
+    await asOwner('DELETE', '/api/issues/NX-1/blockers/NX-2?actor=agent');
     expect(await events()).toEqual([
       expect.objectContaining({ field: 'blocked_by', from_value: null, to_value: '2', actor: '阿澈' }),
-      expect.objectContaining({ field: 'blocked_by', from_value: '2', to_value: null, actor: 'Bolas' }),
+      expect.objectContaining({ field: 'blocked_by', from_value: '2', to_value: null, actor: '你' }),
     ]);
     expect(await events('NX-2')).toEqual([]);
   });
@@ -874,10 +919,10 @@ describe('變更紀錄：blocked by 與還原', () => {
     await newIssue({ status: 'In Review' });
     await call('PATCH', '/api/issues/NX-1', { status: 'Done', actor: 'claude-nextline' });
     const [done] = await events();
-    const r = await call('POST', `/api/issues/NX-1/events/${String(done?.id)}/revert`, { actor: 'Bolas' });
+    const r = await asOwner('POST', `/api/issues/NX-1/events/${String(done?.id)}/revert`, {});
     expect(r.status).toBe(200);
     expect(r.body.issue).toMatchObject({ status: 'In Review', completed_at: null });
-    expect(r.body.event).toMatchObject({ field: 'status', from_value: 'Done', to_value: 'In Review', actor: 'Bolas', revert_of_event_id: done?.id });
+    expect(r.body.event).toMatchObject({ field: 'status', from_value: 'Done', to_value: 'In Review', actor: '你', revert_of_event_id: done?.id });
     expect(r.body.reverted_event).toMatchObject({ id: done?.id, reverted_by_event_id: (r.body.event as Json).id });
     expect(await events()).toHaveLength(2);
   });
@@ -976,7 +1021,7 @@ describe('封存（NX-160，不做永久刪除）', () => {
   it('PATCH archived: true 封存、寫變更紀錄；列表預設不含，archived=only／include 查得到；單張照樣查得到', async () => {
     await newIssue({ title: '留著' });
     await newIssue({ title: '要封存' });
-    const res = await call('PATCH', '/api/issues/NX-2', { archived: true, actor: 'Bolas' });
+    const res = await asOwner('PATCH', '/api/issues/NX-2', { archived: true });
     expect(res.status).toBe(200);
     expect(typeof res.body.archived_at).toBe('string');
     expect(numbers((await call('GET', '/api/issues')).body)).toEqual([1]);
@@ -985,7 +1030,7 @@ describe('封存（NX-160，不做永久刪除）', () => {
     expect((await call('GET', '/api/issues/NX-2')).body).toMatchObject({ title: '要封存', archived_at: res.body.archived_at });
     expect((await call('GET', '/api/issues/NX-1')).body).toMatchObject({ archived_at: null });
     const { events } = (await call('GET', '/api/issues/NX-2/events')).body as { events: Json[] };
-    expect(events).toEqual([expect.objectContaining({ field: 'archived', from_value: null, to_value: res.body.archived_at, actor: 'Bolas' })]);
+    expect(events).toEqual([expect.objectContaining({ field: 'archived', from_value: null, to_value: res.body.archived_at, actor: '你' })]);
   });
 
   it('再封存一次不變、不寫紀錄；archived: false 取消封存並寫紀錄', async () => {
@@ -1006,7 +1051,7 @@ describe('封存（NX-160，不做永久刪除）', () => {
     await newIssue();
     await call('PATCH', '/api/issues/NX-1', { archived: true });
     const ev = ((await call('GET', '/api/issues/NX-1/events')).body.events as Json[])[0] as Json;
-    const r = await call('POST', `/api/issues/NX-1/events/${String(ev.id)}/revert`, { actor: 'Bolas' });
+    const r = await asOwner('POST', `/api/issues/NX-1/events/${String(ev.id)}/revert`, {});
     expect(r.status).toBe(200);
     expect((r.body.issue as Json).archived_at).toBeNull();
     expect(numbers((await call('GET', '/api/issues')).body)).toEqual([1]);
@@ -1033,11 +1078,11 @@ describe('合併 Project', () => {
     const oldUpdated2 = '2026-10-02T09:00:00.000Z';
     const i1 = await newIssue({ title: '一般票', status: 'In Progress', project_id: sourceId, created_at: oldUpdated1, updated_at: oldUpdated1 });
     const i2 = await newIssue({ title: '已封存票', status: 'Done', project_id: sourceId, created_at: oldUpdated2, updated_at: oldUpdated2 });
-    await call('PATCH', `/api/issues/${String(i2.identifier)}`, { archived: true, actor: '你' });
+    await asOwner('PATCH', `/api/issues/${String(i2.identifier)}`, { archived: true });
     const archivedUpdatedAt = (await call('GET', `/api/issues/${String(i2.identifier)}`)).body.updated_at as string;
 
     const i3 = await newIssue({ title: '曾經改過 Project 的票' });
-    await call('PATCH', `/api/issues/${String(i3.identifier)}`, { project_id: sourceId, actor: '你' });
+    await asOwner('PATCH', `/api/issues/${String(i3.identifier)}`, { project_id: sourceId });
     const i3UpdatedBefore = (await call('GET', `/api/issues/${String(i3.identifier)}`)).body.updated_at as string;
     const i3EventsBefore = ((await call('GET', `/api/issues/${String(i3.identifier)}/events`)).body.events as Json[]).length;
 

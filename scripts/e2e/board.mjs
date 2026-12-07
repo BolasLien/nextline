@@ -14,6 +14,7 @@
 
 /* global document, window -- page.evaluate 裡的程式在瀏覽器跑 */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +26,8 @@ mkdirSync(outDir, { recursive: true });
 mkdirSync(persist, { recursive: true });
 const PORT = Number(process.env.E2E_PORT ?? 8788);
 const BASE = `http://localhost:${String(PORT)}`;
+// agent 的寫入（comment author、變更紀錄 actor 不是 owner）走 /api＋這把 token；/app-api 一律記成 owner（NX-233）。
+const AGENT_TOKEN = randomBytes(32).toString('hex');
 const DAY = 24 * 60 * 60 * 1000;
 
 const results = [];
@@ -46,7 +49,7 @@ if (migrate.status !== 0) {
   throw new Error('本機 D1 migration 失敗');
 }
 
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false'], {
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false', '--var', `API_TOKEN:${AGENT_TOKEN}`], {
   cwd: repo,
   env: { ...process.env, CI: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -82,6 +85,17 @@ async function api(method, path, body) {
   return json;
 }
 
+async function agentApi(method, path, body) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AGENT_TOKEN}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`${method} /api${path} → ${String(res.status)} ${JSON.stringify(json)}`);
+  return json;
+}
+
 // ---- 測試資料 ----
 
 // beforeIssues：Project 開好、還沒有票時先跑（檢查空狀態）。Sprint 仍照舊建（API 保留），看板不看它。
@@ -114,7 +128,8 @@ async function seed(beforeIssues) {
   await mk('甘特圖', 'Backlog', null);
   await mk('舊版首頁的三區改成看板', 'Canceled', nextline);
 
-  const say = (issue, author, body) => api('POST', `/issues/${issue.identifier}/comments`, { author, body });
+  // owner（你）的話走網頁（/app-api），agent 的話走 /api（NX-233）
+  const say = (issue, author, body) => (author === '你' ? api : agentApi)('POST', `/issues/${issue.identifier}/comments`, { author, body });
   await say(t1, '阿澈', '清單草稿放在票的描述。\n下一步：Bolas 看過清單，把不要的劃掉');
   await say(p1, 'claude-nextline', '篩選列做好一半。\n下一步：claude-nextline 接著做存成 view');
   await say(r1, 'claude-nextline', '對比都過了，截圖在 .scratch。\n下一步：Bolas 驗收深色模式截圖');

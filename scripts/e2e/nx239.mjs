@@ -15,6 +15,7 @@
 
 /* global document -- page.evaluate 裡的程式在瀏覽器跑 */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +27,8 @@ mkdirSync(outDir, { recursive: true });
 mkdirSync(persist, { recursive: true });
 const PORT = Number(process.env.E2E_PORT ?? 8800);
 const BASE = `http://localhost:${String(PORT)}`;
+// agent 的寫入（comment author、變更紀錄 actor 不是 owner）走 /api＋這把 token；/app-api 一律記成 owner（NX-233）。
+const AGENT_TOKEN = randomBytes(32).toString('hex');
 
 const results = [];
 function step(name, ok, detail = {}) {
@@ -39,7 +42,7 @@ if (migrate.status !== 0) {
   console.error(migrate.stdout, migrate.stderr);
   throw new Error('本機 D1 migration 失敗');
 }
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false'], {
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false', '--var', `API_TOKEN:${AGENT_TOKEN}`], {
   cwd: repo,
   env: { ...process.env, CI: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -69,6 +72,17 @@ async function api(method, path, body) {
   });
   const json = await res.json();
   if (!res.ok) throw new Error(`${method} ${path} → ${String(res.status)} ${JSON.stringify(json)}`);
+  return json;
+}
+
+async function agentApi(method, path, body) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AGENT_TOKEN}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`${method} /api${path} → ${String(res.status)} ${JSON.stringify(json)}`);
   return json;
 }
 
@@ -120,7 +134,7 @@ const LONG_BODY = [
 async function seed() {
   const project = await api('POST', '/projects', { name: 'Nextline 第二版' });
   const mk = (title, extra = {}) => api('POST', '/issues', { title, status: 'In Review', project_id: project.id, ...extra });
-  const say = (issue, body, author = 'nextline agent') => api('POST', `/issues/${issue.identifier}/comments`, { author, body });
+  const say = (issue, body, author = 'nextline agent') => agentApi('POST', `/issues/${issue.identifier}/comments`, { author, body });
 
   // 1. 無決定題短文
   const plain = await mk('各 agent 獨立 token 撤銷與舊 token 清理', { description: '## 目標\n確認兩把新 token 正常後清理舊的共用 token。' });

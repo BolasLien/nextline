@@ -7,13 +7,14 @@ import type { Database } from '../core/database';
 // https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
 //
 // - 不接受 Bearer token；agent 照舊用 /api。
+// - 寫入的 comment author、變更紀錄 actor 一律由伺服器設成 owner，不看請求帶的名字（NX-233）。
 // - 寫入（GET／HEAD／OPTIONS 以外）防 CSRF：Origin 必須是本站、Sec-Fetch-Site 有帶時必須是 same-origin。
 // - 驗證失敗一律回 401 JSON（前端看到就請 Bolas 重新登入），不回 HTML。
 import { type AccessEnv, checkAccess } from '../web/access';
 import { isSafeMethod, isSameOrigin } from '../web/csrf';
 import { errorResponse } from './http';
 import { routeApi } from './index';
-import { type OwnerEnv, ownerName } from './owner';
+import { type OwnerEnv, ownerName, ownerWriter } from './owner';
 
 export const APP_API = '/app-api';
 
@@ -29,7 +30,7 @@ export async function handleBrowserApi(request: Request, env: BrowserApiEnv, url
   if (!isSafeMethod(request.method) && !isSameOrigin(request, url)) {
     return withNoStore(errorResponse(403, '請從 Nextline 網頁送出（來源不符）'));
   }
-  return withNoStore(await routeApi(request, env.DB, url, ownerName(env)));
+  return withNoStore(await routeApi(request, env.DB, url, ownerWriter(ownerName(env))));
 }
 
 // 回應帶使用者資料，不給瀏覽器或中間快取存。

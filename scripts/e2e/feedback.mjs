@@ -13,6 +13,7 @@
 
 /* global document, window, MutationObserver -- page.evaluate 裡的程式在瀏覽器跑 */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,8 @@ mkdirSync(outDir, { recursive: true });
 mkdirSync(persist, { recursive: true });
 const PORT = Number(process.env.E2E_PORT ?? 8794);
 const BASE = `http://localhost:${String(PORT)}`;
+// agent 的寫入（comment author、變更紀錄 actor 不是 owner）走 /api＋這把 token；/app-api 一律記成 owner（NX-233）。
+const AGENT_TOKEN = randomBytes(32).toString('hex');
 const DAY = 24 * 60 * 60 * 1000;
 
 const results = [];
@@ -45,7 +48,7 @@ if (migrate.status !== 0) {
   throw new Error('本機 D1 migration 失敗');
 }
 
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false'], {
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false', '--var', `API_TOKEN:${AGENT_TOKEN}`], {
   cwd: repo,
   env: { ...process.env, CI: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -79,6 +82,17 @@ async function api(method, path, body) {
   return json;
 }
 
+async function agentApi(method, path, body) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AGENT_TOKEN}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`${method} /api${path} → ${String(res.status)} ${JSON.stringify(json)}`);
+  return json;
+}
+
 async function poll(fn, ok, what) {
   for (let i = 0; i < 50; i++) {
     const v = await fn();
@@ -96,7 +110,8 @@ async function seed() {
   const nextline = await api('POST', '/projects', { name: 'Nextline 第二版', description: '# 第二版\n可商用的任務系統。' });
   const gem = await api('POST', '/projects', { name: 'Gem TD' });
   const mk = (title, status, project, extra = {}) => api('POST', '/issues', { title, status, project_id: project?.id ?? null, ...extra });
-  const say = (issue, author, body) => api('POST', `/issues/${issue.identifier}/comments`, { author, body });
+  // owner（你）的話走網頁（/app-api），agent 的話走 /api（NX-233）
+  const say = (issue, author, body) => (author === '你' ? api : agentApi)('POST', `/issues/${issue.identifier}/comments`, { author, body });
   const t1 = await mk('整理第二版的驗收清單', 'Todo', nextline);
   await say(t1, '阿澈', '草稿在描述。\n下一步：Bolas 看過清單，把不要的劃掉');
   const t2 = await mk('看板卡片加上到期日圖示', 'Todo', nextline, { description: '短短一行說明。' });
@@ -107,7 +122,7 @@ async function seed() {
   const r2 = await mk('寶石 3 階的材質再亮一點', 'In Review', gem);
   await mk('前端骨架：shell、router、toast', 'Done', nextline);
   await mk('通知：agent 做完時寄信', 'Backlog', nextline);
-  await api('POST', `/issues/${r1.identifier}/blockers`, { blocked_by: p1.identifier, actor: '阿澈' });
+  await agentApi('POST', `/issues/${r1.identifier}/blockers`, { blocked_by: p1.identifier, actor: '阿澈' });
   return { nextline, gem, t1, t2, p1, r1, r2 };
 }
 

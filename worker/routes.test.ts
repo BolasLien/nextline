@@ -190,15 +190,13 @@ describe('/app-api：寫入防 CSRF', () => {
     expect(patch.status).toBe(200);
   });
 
-  it('網頁寫 comment（你）在待驗收的票 → 移到 Todo；非待驗收、非 owner 不觸發（NX-280，更新 NX-221）', async () => {
+  it('網頁寫 comment 在待驗收的票 → 作者一律是 owner、移到 Todo；非待驗收不觸發（NX-280／NX-233）', async () => {
     const jwt = await signJwt(keys.privateKey);
     await browser('POST', '/app-api/issues', { jwt, headers: sameOrigin, body: { title: '待驗收', status: 'In Review' } });
-    // agent 留言不觸發
-    await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: 'nextline agent', body: '補充' } });
-    expect((await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json<{ status: string }>()).status).toBe('In Review');
-    // 你 在網頁留言 → 移到 Todo，寫一筆變更紀錄
-    const posted = await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: '你', body: '好' } });
+    // 網頁帶別的 author（或不帶）都由伺服器設成 你，照常移到 Todo
+    const posted = await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: 'nextline agent', body: '好' } });
     expect(posted.status).toBe(201);
+    expect((await posted.json<{ author: string }>()).author).toBe('你');
     const issue: { status: string } = await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json();
     expect(issue.status).toBe('Todo');
     const events: { events: { field: string; from_value: string | null; to_value: string | null; actor: string }[] } =
@@ -206,35 +204,42 @@ describe('/app-api：寫入防 CSRF', () => {
     expect(events.events.filter((e) => e.field === 'status')).toMatchObject([
       { field: 'status', from_value: 'In Review', to_value: 'Todo', actor: '你' },
     ]);
+    // 網頁改票的 actor 也由伺服器設定
+    await browser('PATCH', '/app-api/issues/NX-1', { jwt, headers: sameOrigin, body: { title: '改名', actor: '阿澈' } });
+    const after: { events: { field: string; actor: string }[] } = await (await browser('GET', '/app-api/issues/NX-1/events', { jwt })).json();
+    expect(after.events.find((e) => e.field === 'title')?.actor).toBe('你');
     // 非 In Review 狀態留言不觸發
     await browser('POST', '/app-api/issues', { jwt, headers: sameOrigin, body: { title: '進行中', status: 'In Progress' } });
-    await browser('POST', '/app-api/issues/NX-2/comments', { jwt, headers: sameOrigin, body: { author: '你', body: '看一下' } });
+    await browser('POST', '/app-api/issues/NX-2/comments', { jwt, headers: sameOrigin, body: { body: '看一下' } });
     expect((await (await browser('GET', '/app-api/issues/NX-2', { jwt })).json<{ status: string }>()).status).toBe('In Progress');
-    // /api（非網頁）與 /app-api 統一移到 Todo（NX-287）
-    await browser('POST', '/app-api/issues', { jwt, headers: sameOrigin, body: { title: 'API 待驗收', status: 'In Review' } });
-    await call('/api/issues/NX-3/comments', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ author: 'nextline agent', body: 'agent 留言' }),
-    });
-    expect((await (await browser('GET', '/app-api/issues/NX-3', { jwt })).json<{ status: string }>()).status).toBe('In Review');
-    await call('/api/issues/NX-3/comments', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ author: '你', body: 'API 留言' }),
-    });
-    expect((await (await browser('GET', '/app-api/issues/NX-3', { jwt })).json<{ status: string }>()).status).toBe('Todo');
   });
 
-  it('GET /app-api/owner 回 OWNER_NAME；網頁用這個名字回覆待驗收的票 → Todo（NX-244／NX-280）', async () => {
+  it('token（/api）寫 author＝你 → 403、不寫入、待驗收的票不退回；agent 名字照常寫入（NX-233）', async () => {
+    const jwt = await signJwt(keys.privateKey);
+    await browser('POST', '/app-api/issues', { jwt, headers: sameOrigin, body: { title: 'API 待驗收', status: 'In Review' } });
+    const post = (author: string) =>
+      call('/api/issues/NX-1/comments', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ author, body: '留言' }),
+      });
+    expect((await post('nextline agent')).status).toBe(201);
+    const forged = await post(' 你 ');
+    expect(forged.status).toBe(403);
+    expect(await forged.json()).toEqual({ error: '你 的名字只能從網頁登入使用；agent 請用自己的名稱（例如「<repo 名> agent」）' });
+    expect((await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json<{ status: string }>()).status).toBe('In Review');
+    const comments: { comments: { author: string }[] } = await (await browser('GET', '/app-api/issues/NX-1/comments', { jwt })).json();
+    expect(comments.comments.map((c) => c.author)).toEqual(['nextline agent']);
+  });
+
+  it('GET /app-api/owner 回 OWNER_NAME；網頁回覆用這個名字、待驗收的票 → Todo（NX-244／NX-280／NX-233）', async () => {
     const jwt = await signJwt(keys.privateKey);
     expect(await (await browser('GET', '/app-api/owner', { jwt })).json()).toEqual({ name: '你' });
     env = { ...env, OWNER_NAME: 'Alice' };
     expect(await (await browser('GET', '/app-api/owner', { jwt })).json()).toEqual({ name: 'Alice' });
     await browser('POST', '/app-api/issues', { jwt, headers: sameOrigin, body: { title: '待驗收', status: 'In Review' } });
-    await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: 'Bolas', body: '舊名字' } });
-    expect((await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json<{ status: string }>()).status).toBe('In Review');
-    await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: 'Alice', body: '好' } });
+    const posted = await browser('POST', '/app-api/issues/NX-1/comments', { jwt, headers: sameOrigin, body: { author: '你', body: '好' } });
+    expect((await posted.json<{ author: string }>()).author).toBe('Alice');
     expect((await (await browser('GET', '/app-api/issues/NX-1', { jwt })).json<{ status: string }>()).status).toBe('Todo');
   });
 

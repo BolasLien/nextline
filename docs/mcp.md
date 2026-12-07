@@ -71,7 +71,7 @@ Cloudflare 本機測試：`npm run dev:cloudflare` 前在 `.dev.vars` 放 `API_T
 | `list_issue_events` | `issueId`（必填） | `{ events }`，舊到新；每筆 `id`、`field`、`from`、`to`、`actor`、`revertOf`、`revertedBy`、`createdAt` |
 | `revert_issue_event` | `issueId`、`eventId`（必填）、`actor` | `{ issue, event, revertedEvent }`：還原後的票、新寫的「還原了第 N 筆」、被還原的那筆 |
 | `list_comments` | `issueId`（必填） | `{ comments }`，舊到新 |
-| `save_comment` | `id`（帶了是修改）、`issueId`（新增必填）、`body`（必填）、`author` | 存完的 comment。新增時票在 In Review 而 `author` 是人（`OWNER_NAME`，預設 `你`，NX-244），票同時移到 Todo（寫進變更紀錄，可還原）；agent 的 `author` 不觸發（NX-287） |
+| `save_comment` | `id`（帶了是修改）、`issueId`（新增必填）、`body`（必填）、`author` | 存完的 comment。agent 的 `author` 不改票的狀態（NX-287）；`author` 不能用人的名字（`OWNER_NAME`，預設 `你`），會回 `isError`（NX-233） |
 | `list_recent_comments` | `createdAt`（必填）、`limit`、`cursor` | `{ comments, hasNextPage, cursor? }`：跨所有票這個時間（含）之後新增的 comment，舊到新，含 Done、Canceled、已封存的票；每則 `id`、`issueId`、`author`、`body`、`createdAt`、`updatedAt`（Nextline 自己的工具，NX-206） |
 | `list_projects` | `query` | `{ projects }`，釘選的在最上面（照釘選時間新到舊），其餘照 `lastActivityAt` 新到舊，不含 `description`；每個有 `pinnedAt`（`null`＝沒釘選）與 `lastActivityAt`（Project、底下的票、底下票的 comment 最新時間） |
 | `get_project` | `query`（必填，名稱或 id） | Project，含 `description` |
@@ -85,6 +85,9 @@ Cloudflare 本機測試：`npm run dev:cloudflare` 前在 `.dev.vars` 放 `API_T
 - `state`（票）：`Backlog`、`Todo`、`In Progress`、`In Review`（待驗收）、`Done`、`Canceled`，或 Linear 的 state type（`backlog`、`unstarted`、`started`、`completed`、`canceled`），不分大小寫。新增預設 `Backlog`。`In Review` 的 type 跟 Linear 一樣是 `started`：`save_issue` 帶 `started` 存成 `In Progress`；`list_issues` 帶 `started` 會同時查 `In Progress` 與 `In Review`。列出沒做完的票用 `Backlog,Todo,In Progress,In Review`（以前查 `In Progress` 的 Skill 要檢查是否也要查 `In Review`）。
 - `orderBy`：`updatedAt`（預設）或 `position`（看板順序：先依狀態欄，欄內由上到下）。
 - `before`、`after`、`position`：看板位置，放在某張同一欄的票上面／下面，或直接給整數；一次只能帶一個。新票、換狀態又沒指定時放在那一欄最上面。細節見 `docs/api.md`「看板排序」。
+- 誰寫的（NX-233）：MCP 用 agent token，`save_issue`／`revert_issue_event` 的 `actor`、`save_comment` 的 `author` 不能是人的名字（`OWNER_NAME`，預設 `你`；去掉前後空白、不分大小寫），會回 `isError` 且整個不寫入（`save_issue` 新增時連 blocked by 都不會先寫）。只有網頁寫得出人的名字，見 `docs/api.md`「誰寫的」。
+- 工具 annotations（NX-233）：讀取工具（`list_*`、`get_*`）標 `readOnlyHint: true`；寫入工具（`save_issue`、`save_comment`、`save_project`、`merge_project`、`revert_issue_event`）標 `readOnlyHint: false`、`destructiveHint: true`（會覆寫既有內容），`revert_issue_event` 另標 `idempotentHint: true`。全部 `openWorldHint: false`（只碰 Nextline 自己的資料）。client 可以照這些把寫入工具設成要確認。
+- 錯誤：已知錯誤（找不到、參數不對、衝突、冒名）以 `isError` 回中文說明；非預期錯誤只回「伺服器處理失敗」，內部訊息只寫進伺服器 log（NX-233）。
 - 變更紀錄：`save_issue` 改到的每個欄位（`title`、`description`、`status`、`project`、`due_date`、`blocked_by`、`archived`）各寫一筆，`actor` 是誰改的；看板位置不記。`revert_issue_event` 的失敗原因（已經還原過、之後同一個欄位又被改過、現在的值已經不同）見 `docs/api.md`「變更紀錄與還原」，會以 `isError` 回中文說明。
 - 封存（NX-160，不做永久刪除）：`save_issue` 帶 `archived: true` 封存、`false` 取消封存；會寫變更紀錄，可以用 `revert_issue_event` 還原。`list_issues` 預設不含已封存的票，`includeArchived: true` 才列出（參數名稱與預設 `false` 都跟 Linear MCP 一樣）。票的 `archivedAt` 是封存時間，沒封存是 `null`。
 - `project`：Project 名稱（不分大小寫）或 id；`save_issue` 帶 `null` 移出 Project。
@@ -131,7 +134,7 @@ Cloudflare 本機測試：`npm run dev:cloudflare` 前在 `.dev.vars` 放 `API_T
 | `list_issues` 的 `limit` | 最多 250 | 最多 200 |
 | `save_issue` 的 `assignee`、`labels`、`priority`、`estimate`、`parentId`、`relatedTo`、`duplicateOf`、`patch`、`links`、`template` 等 | 支援 | 不支援，帶了會被忽略（Nextline 沒有這些欄位） |
 | 改 description 的部分內容 | `patch` | 沒有，要整份 `description` 重送 |
-| 誰改的 | 由 Linear 帳號決定 | `save_issue` 的 `actor`、`save_comment` 的 `author`，沒帶記成 `mcp` |
+| 誰改的 | 由 Linear 帳號決定 | `save_issue` 的 `actor`、`save_comment` 的 `author`，沒帶記成 `mcp`；不能用人的名字（NX-233） |
 | comment 回覆串 | `parentId` | 沒有回覆串 |
 | `save_comment` 的掛載對象 | issue、project、document 等 | 只有票（`issueId`） |
 | comment 的 `author` | 使用者物件 | 字串 |

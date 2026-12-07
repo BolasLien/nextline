@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testApp as worker, type TestEnv as Env } from '../test/app';
 import { createDatabase, type TestDatabase } from '../test/database';
 
@@ -113,6 +113,46 @@ describe('連線與驗證', () => {
     expect(Object.keys(saveIssue?.inputSchema.properties ?? {})).toEqual(
       expect.arrayContaining(['id', 'title', 'description', 'state', 'project', 'cycle', 'dueDate', 'blockedBy']),
     );
+  });
+
+  it('每個工具都有 annotations：讀取工具 readOnlyHint、寫入工具標 destructiveHint，都不碰外部（NX-233）', async () => {
+    const result = await rpc('tools/list');
+    const tools = result.tools as { name: string; annotations?: Json }[];
+    const readOnly = ['get_issue', 'get_project', 'list_comments', 'list_cycles', 'list_issue_events', 'list_issues', 'list_projects', 'list_recent_comments'];
+    const writes = ['merge_project', 'revert_issue_event', 'save_comment', 'save_issue', 'save_project'];
+    expect(tools.map((t) => t.name).sort()).toEqual([...readOnly, ...writes].sort());
+    for (const t of tools) {
+      expect(t.annotations, t.name).toMatchObject({ openWorldHint: false, readOnlyHint: readOnly.includes(t.name) });
+      if (writes.includes(t.name)) expect(t.annotations, t.name).toMatchObject({ destructiveHint: true });
+    }
+    expect(tools.find((t) => t.name === 'revert_issue_event')?.annotations).toMatchObject({ idempotentHint: true });
+    expect(tools.find((t) => t.name === 'save_issue')?.annotations).toMatchObject({ idempotentHint: false });
+  });
+
+  it('非預期錯誤只回「伺服器處理失敗」，不外洩內部訊息；已知錯誤照常說明（NX-233）', async () => {
+    const real = env.DB;
+    env = {
+      ...env,
+      DB: new Proxy(real, {
+        get(target, prop, receiver) {
+          if (prop === 'prepare') return () => { throw new Error('SQLITE_IOERR /var/secret/nextline.db'); };
+          return Reflect.get(target, prop, receiver) as unknown;
+        },
+      }),
+    };
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const [name, args] of [['get_issue', { id: 'NX-1' }], ['list_issues', {}], ['save_comment', { issueId: 'NX-1', body: 'x' }]] as const) {
+        const r = await callTool(name, args);
+        expect(r, name).toMatchObject({ isError: true, text: '伺服器處理失敗' });
+        expect(r.text, name).not.toContain('secret');
+      }
+      expect(log).toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      env = { ...env, DB: real };
+    }
+    expect((await callTool('get_issue', { id: 'NX-404' })).text).toContain('找不到票');
   });
 
   it('沒帶 token、token 錯誤、沒設 API_TOKEN 都回 401', async () => {
@@ -253,29 +293,45 @@ describe('comment', () => {
     ]);
   });
 
-  it('你 在待驗收的票留言 → Todo；agent 留言、其他狀態不變（NX-287）', async () => {
+  it('agent 留言不改狀態；author／actor 用 你 回錯誤、不寫入、待驗收的票不退回（NX-287／NX-233）', async () => {
     await tool('save_issue', { title: '待驗收', state: 'In Review' });
     await tool('save_issue', { title: 'Todo 的票', state: 'Todo' });
     await tool('save_comment', { issueId: 'NX-1', body: '證據在這\n\n下一步：你驗收', author: 'nextline agent' });
     await tool('save_comment', { issueId: 'NX-1', body: '預設 author' });
     expect((await tool<Issue>('get_issue', { id: 'NX-1' })).status).toBe('In Review');
-    await tool('save_comment', { issueId: 'NX-2', body: '先看看', author: '你' });
-    expect((await tool<Issue>('get_issue', { id: 'NX-2' })).status).toBe('Todo');
 
-    await tool('save_comment', { issueId: 'NX-1', body: '1.1 2.1 3.1', author: '你' });
-    expect((await tool<Issue>('get_issue', { id: 'NX-1' })).status).toBe('Todo');
-    const { events } = await tool<{ events: { field: string; from: string | null; to: string | null; actor: string }[] }>('list_issue_events', { issueId: 'NX-1' });
-    expect(events.filter((e) => e.field === 'status').map((e) => [e.from, e.to, e.actor])).toEqual([['In Review', 'Todo', '你']]);
+    for (const author of ['你', ' 你 ']) {
+      const forged = await callTool('save_comment', { issueId: 'NX-1', body: '1.1 2.1 3.1', author });
+      expect(forged).toMatchObject({ isError: true });
+      expect(forged.text).toContain('只能從網頁登入使用');
+    }
+    // save_issue：新增帶 blockedBy、修改、還原都先擋，整個不寫
+    expect((await callTool('save_issue', { title: '冒名開票', blockedBy: ['NX-2'], actor: '你' })).isError).toBe(true);
+    expect((await callTool('save_issue', { id: 'NX-1', state: 'Done', actor: '你' })).isError).toBe(true);
+    await tool('save_issue', { id: 'NX-2', title: '改名', actor: '阿澈' });
+    const { events: e2 } = await tool<{ events: { id: string }[] }>('list_issue_events', { issueId: 'NX-2' });
+    expect((await callTool('revert_issue_event', { issueId: 'NX-2', eventId: e2[0]?.id ?? '', actor: '你' })).isError).toBe(true);
+
+    expect((await tool<Issue>('get_issue', { id: 'NX-1' })).status).toBe('In Review');
+    expect((await tool<Issue>('get_issue', { id: 'NX-2' })).title).toBe('改名');
+    expect((await callTool('get_issue', { id: 'NX-3' })).isError).toBe(true);
+    const { comments } = await tool<{ comments: { author: string }[] }>('list_comments', { issueId: 'NX-1' });
+    expect(comments.map((c) => c.author)).toEqual(['nextline agent', 'mcp']);
+    const { events } = await tool<{ events: { field: string }[] }>('list_issue_events', { issueId: 'NX-1' });
+    expect(events).toEqual([]);
   });
 
-  it('設定 OWNER_NAME 後，save_comment 只有這個名字會把待驗收的票交回 Todo（NX-244／NX-287）', async () => {
+  it('設定 OWNER_NAME 後，擋的是這個名字：Alice 回錯誤，你 是一般名字、不退回（NX-244／NX-233）', async () => {
     env = { ...env, OWNER_NAME: 'Alice' };
     await tool('save_issue', { title: '待驗收', state: 'In Review' });
     await tool('save_comment', { issueId: 'NX-1', body: '舊的名字', author: 'Bolas' });
     await tool('save_comment', { issueId: 'NX-1', body: '回報', author: 'nextline agent' });
+    const forged = await callTool('save_comment', { issueId: 'NX-1', body: '選 1', author: 'Alice' });
+    expect(forged.isError).toBe(true);
+    expect(forged.text).toContain('Alice 的名字只能從網頁登入使用');
     expect((await tool<Issue>('get_issue', { id: 'NX-1' })).status).toBe('In Review');
-    await tool('save_comment', { issueId: 'NX-1', body: '選 1', author: 'Alice' });
-    expect((await tool<Issue>('get_issue', { id: 'NX-1' })).status).toBe('Todo');
+    const tools = (await rpc('tools/list')).tools as { name: string; description: string }[];
+    expect(tools.find((t) => t.name === 'save_comment')?.description).toContain('author 不能用 Alice');
   });
 
   it('list_recent_comments：跨票列出某個時間之後的 comment（含 Done、封存），跟逐張 list_comments 一致', async () => {
@@ -283,19 +339,19 @@ describe('comment', () => {
     await tool('save_issue', { title: '進行中' });
     await tool('save_issue', { title: '做完了', state: 'Done' });
     await tool('save_issue', { title: '要封存' });
-    await tool('save_comment', { issueId: 'NX-1', body: '比下界早', author: 'Bolas' });
+    await tool('save_comment', { issueId: 'NX-1', body: '比下界早', author: 'nextline agent' });
     await new Promise((r) => setTimeout(r, 5));
     const boundary = new Date().toISOString();
     await new Promise((r) => setTimeout(r, 5));
-    await tool('save_comment', { issueId: 'NX-2', body: 'Done 的票', author: 'Bolas' });
-    await tool('save_comment', { issueId: 'NX-3', body: '封存的票', author: 'Bolas' });
+    await tool('save_comment', { issueId: 'NX-2', body: 'Done 的票', author: 'nextline agent' });
+    await tool('save_comment', { issueId: 'NX-3', body: '封存的票', author: 'nextline agent' });
     await tool('save_comment', { issueId: 'NX-1', body: '進行中的票', author: '阿澈' });
     await tool('save_issue', { id: 'NX-3', archived: true });
 
     const res = await tool<{ comments: C[]; hasNextPage: boolean }>('list_recent_comments', { createdAt: boundary });
     expect(res.comments.map((c) => [c.issueId, c.author, c.body])).toEqual([
-      ['NX-2', 'Bolas', 'Done 的票'],
-      ['NX-3', 'Bolas', '封存的票'],
+      ['NX-2', 'nextline agent', 'Done 的票'],
+      ['NX-3', 'nextline agent', '封存的票'],
       ['NX-1', '阿澈', '進行中的票'],
     ]);
     expect(res.hasNextPage).toBe(false);
@@ -418,10 +474,10 @@ describe('待驗收、看板排序、變更紀錄', () => {
     const statusEvent = events[0]?.id ?? '';
     const r = await tool<{ issue: Issue; event: { revertOf: string; actor: string }; revertedEvent: { revertedBy: string } }>(
       'revert_issue_event',
-      { issueId: 'NX-1', eventId: statusEvent, actor: 'Bolas' },
+      { issueId: 'NX-1', eventId: statusEvent, actor: '阿澈' },
     );
     expect(r.issue.status).toBe('In Review');
-    expect(r.event).toMatchObject({ revertOf: statusEvent, actor: 'Bolas' });
+    expect(r.event).toMatchObject({ revertOf: statusEvent, actor: '阿澈' });
     expect(r.revertedEvent.revertedBy).not.toBeNull();
 
     const again = await callTool('revert_issue_event', { issueId: 'NX-1', eventId: statusEvent });

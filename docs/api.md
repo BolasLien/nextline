@@ -58,7 +58,7 @@
 | `due_date` | | `YYYY-MM-DD` |
 | `position`、`before`、`after` | | 看板位置，見下面「看板排序」；沒帶就放在那一欄最上面 |
 
-`PATCH` 內容：`title`、`description`、`status`、`project_id`（`null` 移出）、`due_date`（`null` 清掉）、`archived`（`true` 封存、`false` 取消封存）、`position`／`before`／`after`（看板位置），以及 `actor`（誰改的，寫進變更紀錄，預設 `api`）。新增或修改時可用的相容欄位見[Linear 相容與匯入附錄](#linear-compat)。
+`PATCH` 內容：`title`、`description`、`status`、`project_id`（`null` 移出）、`due_date`（`null` 清掉）、`archived`（`true` 封存、`false` 取消封存）、`position`／`before`／`after`（看板位置），以及 `actor`（誰改的，寫進變更紀錄，預設 `api`；規則見下面「誰寫的」）。新增或修改時可用的相容欄位見[Linear 相容與匯入附錄](#linear-compat)。
 
 - 每個值真的有變的欄位各寫一筆 `issue_events`；與修改同一個 batch，不會只改一半。
 - 改成 `Done` 填 `completed_at`、改成 `Canceled` 填 `canceled_at`，改成其他狀態就清掉。
@@ -104,7 +104,7 @@
 
 相容用的變更類型見[Linear 相容與匯入附錄](#linear-compat)。
 
-`POST /api/issues/:ref/events/:id/revert`：把第 `:id` 筆的欄位改回 `from_value`，寫一筆 `revert_of_event_id = :id` 的新紀錄，並把第 `:id` 筆標成已還原（同一個 batch）。內容可以不帶，或帶 `{ "actor": "Bolas" }`（預設 `api`）。
+`POST /api/issues/:ref/events/:id/revert`：把第 `:id` 筆的欄位改回 `from_value`，寫一筆 `revert_of_event_id = :id` 的新紀錄，並把第 `:id` 筆標成已還原（同一個 batch）。內容可以不帶，或帶 `{ "actor": "<repo 名> agent" }`（預設 `api`）。
 
 - 成功回 `200`：`{ "issue": 還原後的票, "event": 新寫的那筆, "reverted_event": 被還原的那筆 }`。
 - 還原狀態跟一般改狀態一樣：`completed_at`／`canceled_at` 會跟著改，票放到那一欄最上面。
@@ -132,12 +132,17 @@
 
 `GET /api/owner`：回 `{ "name": "你" }`，網頁上那個人的名字（NX-244）。網頁寫 comment 的 `author`、改票的 `actor` 都用它，comment 交回 agent（見下面 comment）也只認這個名字。Worker 用 wrangler vars `OWNER_NAME`、Node 自架用環境變數 `NEXTLINE_OWNER_NAME` 設定，沒設定是 `你`（`worker/api/owner.ts`）。
 
+誰寫的（NX-233）：comment 的 `author`、變更紀錄的 `actor`（改票、還原、加入／移除 blocked by）由入口決定，不是自由文字：
+
+- `/app-api`（網頁登入的人）：伺服器一律設成 owner 的名字，請求帶的 `author`／`actor` 不看。
+- `/api`、`/mcp`（token）：照請求帶的名字，沒帶是 `api`（MCP 是 `mcp`）。名字跟 owner 一樣（去掉前後空白、不分大小寫）時回 `403`，整個請求不寫入；agent 請用自己的名字（例如 `<repo 名> agent`）。
+
 ## comment
 
 | 方法與路徑 | 說明 |
 | --- | --- |
 | `GET /api/issues/:ref/comments` | 依 `created_at` 舊到新 |
-| `POST /api/issues/:ref/comments` | 內容 `author`（必填，誰寫的）、`body`（必填）、`linear_id`、`created_at`、`updated_at`（後三個搬家用）；`linear_id` 重複回 `409`。票在 `In Review` 而 `author` 是人（`GET /api/owner` 的名字，預設 `你`）時，票同時移到 `Todo` 並寫一筆 `status` 變更紀錄（`actor` 是那個名字，可還原）；網頁端（`/app-api`）、REST API（`/api`）與 MCP（`/mcp`）行為一致（NX-287）。agent 的 `author`（`阿澈`、`<repo> agent`、`mcp`、`api` 等）、帶 `linear_id` 的搬家資料、其他狀態的票都不動狀態。回傳仍是 comment |
+| `POST /api/issues/:ref/comments` | 內容 `author`（token 必填，誰寫的；網頁不用帶，見上面「誰寫的」）、`body`（必填）、`linear_id`、`created_at`、`updated_at`（後三個搬家用）；`linear_id` 重複回 `409`；token 的 `author` 是 owner 的名字回 `403`。票在 `In Review` 而 comment 是人寫的（只有網頁 `/app-api` 寫得出 owner 的名字）時，票同時移到 `Todo` 並寫一筆 `status` 變更紀錄（`actor` 是那個名字，可還原，NX-287）。agent 的 `author`（`阿澈`、`<repo> agent`、`mcp`、`api` 等）、帶 `linear_id` 的搬家資料、其他狀態的票都不動狀態。回傳仍是 comment |
 | `GET /api/comments?created_since=<ISO>` | 跨所有票列出這個時間（含）之後新增的 comment（NX-206），不論票的狀態，Done、Canceled、已封存的票都列。`created_since` 必填；`created_before`（不含）選填；`limit`（預設 50，最多 200）、`offset` 分頁。依 `created_at` 舊到新（同時間照 `id`）。回 `{ "comments": [...], "limit", "offset", "has_more" }`，每則是 comment 的欄位再加 `identifier`（票號 `NX-<n>`）。看的是新增時間：修改 comment 不會讓它出現在這裡 |
 | `GET /api/comments/:id` | 單則 |
 | `PATCH /api/comments/:id` | 內容 `body` |

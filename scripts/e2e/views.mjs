@@ -16,6 +16,7 @@
 
 /* global document, window -- page.evaluate 裡的程式在瀏覽器跑 */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +28,8 @@ mkdirSync(outDir, { recursive: true });
 mkdirSync(persist, { recursive: true });
 const PORT = Number(process.env.E2E_PORT ?? 8790);
 const BASE = `http://localhost:${String(PORT)}`;
+// agent 的寫入（comment author、變更紀錄 actor 不是 owner）走 /api＋這把 token；/app-api 一律記成 owner（NX-233）。
+const AGENT_TOKEN = randomBytes(32).toString('hex');
 const DAY = 24 * 60 * 60 * 1000;
 const OPEN = ['Backlog', 'Todo', 'In Progress', 'In Review'];
 
@@ -49,7 +52,7 @@ if (migrate.status !== 0) {
   throw new Error('本機 D1 migration 失敗');
 }
 
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false'], {
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false', '--var', `API_TOKEN:${AGENT_TOKEN}`], {
   cwd: repo,
   env: { ...process.env, CI: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -83,6 +86,17 @@ async function api(method, path, body) {
   return json;
 }
 
+async function agentApi(method, path, body) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AGENT_TOKEN}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`${method} /api${path} → ${String(res.status)} ${JSON.stringify(json)}`);
+  return json;
+}
+
 async function listAll(query) {
   const out = [];
   for (let offset = 0; ; offset += 200) {
@@ -107,7 +121,7 @@ async function seed() {
 
   const mk = (title, status, project, extra = {}) =>
     api('POST', '/issues', { title, status, project_id: project?.id ?? null, sprint_id: extra.sprint === false ? null : sprint.id, ...extra, sprint: undefined });
-  const say = (issue, body) => api('POST', `/issues/${issue.identifier}/comments`, { author: '阿澈', body });
+  const say = (issue, body) => agentApi('POST', `/issues/${issue.identifier}/comments`, { author: '阿澈', body });
 
   // 有名字的幾張：待驗收、進行中、Todo 各種情況
   const review = await mk('設計系統：深色模式對比修正', 'In Review', nextline);

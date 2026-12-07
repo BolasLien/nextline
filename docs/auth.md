@@ -110,7 +110,7 @@ agent  → 獨立 Bearer token            → /api、/mcp → 共用核心
 
 密碼：Node 內建 scrypt，N=2^17、r=8、p=1、128MiB memory cost、隨機 128-bit salt；只存版本化雜湊。初始化與重設密碼要 12–256 字元，並拒絕常見密碼（`node/passwords.ts` 內建清單，比對前轉小寫、去空白）與規律字串（同一段重複、連續遞增／遞減），不連外部服務（NX-230）。每小時 100 次是 CASA 1.1.1 Verification 2.1 的上限；被別人用光額度時，擁有者最多等一小時，或在主機上重設密碼立即解除。session：隨機 256-bit、不透明值，只存 SHA-256，12 小時絕對期限，HttpOnly／SameSite=Strict／Path=/；HTTPS 加 Secure。重設密碼以交易更新密碼並清除所有 session，舊密碼驗證進行中也不能發出新 session。
 
-Agent token：隨機 256-bit，CLI 只顯示新值一次，DB 只存 SHA-256；更換後下個請求立即拒絕舊 token。單一擁有者、共用 agent 憑證，author／actor 是記錄文字，不是身分授權。DB 與憑證共用專用私人資料目錄（0700／0600）。沒有註冊、寄信、遠端重設密碼或 `DEV_SKIP_ACCESS` 捷徑。
+Agent token：隨機 256-bit，CLI 只顯示新值一次，DB 只存 SHA-256；更換後下個請求立即拒絕舊 token。單一擁有者、共用 agent 憑證。author／actor 由入口決定（NX-233）：網頁寫入由伺服器設成擁有者名稱；token 寫入用 agent 自己的名字，用擁有者名稱回 403（`docs/api.md`「誰寫的」）。DB 與憑證共用專用私人資料目錄（0700／0600）。沒有註冊、寄信、遠端重設密碼或 `DEV_SKIP_ACCESS` 捷徑。
 
 HTTP 回應不快取、nosniff、禁止 iframe、CSP 限同源資源（保留既有 React 行內樣式）。請求 body 最多 1MiB，headers timeout 10 秒、request timeout 15 秒。TLS 由部署者反向代理提供，Node 的代理契約有自動化驗證；本階段未替正式網域部署。
 

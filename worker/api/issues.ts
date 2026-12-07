@@ -19,6 +19,7 @@ import {
   toTimestamp,
 } from './http';
 import { extractNextStep } from '../web/classify';
+import { type Writer, writerName } from './owner';
 import { getProject } from './projects';
 import { getSprint } from './sprints';
 
@@ -521,14 +522,16 @@ async function applyChanges(
   ]);
 }
 
-function actorOf(body: Body, fallback = 'api'): string {
-  return str(body, 'actor')?.trim() || fallback;
+// 變更紀錄的 actor：網頁一律是 owner；token 照 body.actor（預設 api），冒名 owner 回 403（./owner.ts）。
+function actorOf(body: Body, writer: Writer): string {
+  return writerName(writer, str(body, 'actor'), 'api');
 }
 
 // 修改票。改了哪些欄位就各寫一筆 issue_events（actor 預設 api）。archived: true／false 封存或取消封存。
 // position、before、after 調整看板順序（不寫變更紀錄）。
-export async function updateIssue(db: Database, ref: string, request: Request): Promise<Response> {
+export async function updateIssue(db: Database, ref: string, request: Request, writer: Writer): Promise<Response> {
   const body = await readBody(request, ISSUE_UPDATE_FIELDS);
+  const actor = actorOf(body, writer);
   const current = await resolveIssue(db, ref);
   const title = str(body, 'title')?.trim();
   if (title === '') throw new HttpError(400, 'title 不可以是空的');
@@ -546,7 +549,7 @@ export async function updateIssue(db: Database, ref: string, request: Request): 
     placement: readPlacement(body),
   };
   await checkRefs(db, projectId, sprintId);
-  await applyChanges(db, current, changes, actorOf(body));
+  await applyChanges(db, current, changes, actor);
   return json(await issueDetail(db, await resolveIssue(db, String(current.number))));
 }
 
@@ -608,10 +611,16 @@ async function currentValue(db: Database, issue: IssueRow, ev: EventRow): Promis
 
 // 把第 id 筆變更的欄位改回舊值，寫一筆 revert_of_event_id = id 的新紀錄，並把第 id 筆標成已還原。
 // 409：已經還原過；之後同一個欄位又被改過（還原掉的、以及「還原」本身不算）；或欄位現在的值已經不是那筆改完的值。
-export async function revertEvent(db: Database, ref: string, eventId: number, request: Request): Promise<Response> {
+export async function revertEvent(
+  db: Database,
+  ref: string,
+  eventId: number,
+  request: Request,
+  writer: Writer,
+): Promise<Response> {
   // 還原的內容可以不帶（沒有 body 或空字串）。
   const body = await readBody(request, ['actor'], { allowEmpty: true });
-  const actor = actorOf(body);
+  const actor = actorOf(body, writer);
   const issue = await resolveIssue(db, ref);
   const ev = await getEventRow(db, eventId);
   if (ev === null || ev.issue_number !== issue.number) {
@@ -709,22 +718,30 @@ async function changeBlocker(
 }
 
 // issue 被 body.blocked_by 擋住。重複加入不算錯（回 200）。
-export async function addBlocker(db: Database, ref: string, request: Request): Promise<Response> {
+export async function addBlocker(db: Database, ref: string, request: Request, writer: Writer): Promise<Response> {
   const body = await readBody(request, ['blocked_by', 'actor']);
+  const actor = actorOf(body, writer);
   const issue = await resolveIssue(db, ref);
   const raw = body.blocked_by;
   const blockerRef = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw : undefined;
   if (blockerRef === undefined || blockerRef.trim() === '') throw new HttpError(400, '缺少 blocked_by（例如 NX-3 或 ABC-150）');
   const blocker = await resolveOther(db, blockerRef);
   if (blocker.number === issue.number) throw new HttpError(400, '票不能擋住自己');
-  const added = await changeBlocker(db, issue.number, blocker.number, 'add', actorOf(body));
+  const added = await changeBlocker(db, issue.number, blocker.number, 'add', actor);
   return json(await blockerLists(db, issue.number), added ? 201 : 200);
 }
 
-export async function removeBlocker(db: Database, ref: string, blockerRef: string, actor = 'api'): Promise<Response> {
+export async function removeBlocker(
+  db: Database,
+  ref: string,
+  blockerRef: string,
+  claimedActor: string | undefined,
+  writer: Writer,
+): Promise<Response> {
+  const actor = writerName(writer, claimedActor, 'api');
   const issue = await resolveIssue(db, ref);
   const blocker = await resolveIssue(db, blockerRef);
-  const removed = await changeBlocker(db, issue.number, blocker.number, 'remove', actor.trim() || 'api');
+  const removed = await changeBlocker(db, issue.number, blocker.number, 'remove', actor);
   if (!removed) {
     throw new HttpError(404, `${identifier(issue.number)} 沒有被 ${identifier(blocker.number)} 擋住`);
   }
@@ -786,11 +803,12 @@ export async function createComment(
   db: Database,
   ref: string,
   request: Request,
-  owner: string,
+  writer: Writer,
 ): Promise<Response> {
   const body = await readBody(request, ['author', 'body', 'linear_id', 'created_at', 'updated_at']);
+  // 網頁不必帶 author（伺服器設成 owner）；token 必帶，冒名 owner 回 403（./owner.ts，NX-233）。
+  const author = writer.role === 'owner' ? writer.owner : writerName(writer, requiredStr(body, 'author'), 'api');
   const issue = await resolveIssue(db, ref);
-  const author = requiredStr(body, 'author');
   const text = requiredStr(body, 'body');
   const linearId = nullableStr(body, 'linear_id') ?? null;
   const createdAt = timestamp(body, 'created_at') ?? now();
@@ -806,13 +824,14 @@ export async function createComment(
     )
     .bind(issue.number, author, text, linearId, createdAt, updatedAt)
     .first<CommentRow>();
-  if (linearId === null) await handBackToAgent(db, issue, author, owner);
+  if (linearId === null) await handBackToAgent(db, issue, author, writer.owner);
   return json(row, 201);
 }
 
 // 人在待驗收（In Review）的票寫 comment，票自動交回 Todo（NX-287 統一 /app-api、/api、/mcp 三入口）。
 // 跟「退回」一樣寫一筆 status 變更紀錄（actor＝comment 的 author），可以用還原改回去。
 // 「人」只有一個，名字是設定的 owner（./owner.ts，預設「你」，NX-244）；agent 用「阿澈」「<repo> agent」「mcp」等名稱，不觸發。
+// 只有網頁（/app-api）寫得出 author＝owner 的 comment；token 冒名會在 createComment 先被 403 擋掉（NX-233）。
 // 搬家匯入（帶 linear_id）也不觸發。
 async function handBackToAgent(
   db: Database,

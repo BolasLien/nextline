@@ -26,7 +26,7 @@ npm run selfhost:init
 npm start
 ```
 
-網頁上的人預設叫「你」（comment 作者、移票紀錄都記這個名字）；`selfhost:init` 會在終端機詢問擁有者名稱並存進 SQLite（直接按 Enter 用「你」，事後也可執行 `npm run selfhost:init -- --owner-name "你的名字"` 更新）。如需暫時覆寫，可在 `npm start` 前設 `export NEXTLINE_OWNER_NAME="你的名字"`（Cloudflare 跑法改設 `wrangler.jsonc` 的 vars `OWNER_NAME`）。agent 留言時用自己的名字，只有這個名字回覆待驗收的票會把票交回 Todo。
+網頁上的人預設叫「你」（comment 作者、移票紀錄都記這個名字）；`selfhost:init` 會在終端機詢問擁有者名稱並存進 SQLite（直接按 Enter 用「你」，事後也可執行 `npm run selfhost:init -- --owner-name "你的名字"` 更新）。如需暫時覆寫，可在 `npm start` 前設 `export NEXTLINE_OWNER_NAME="你的名字"`（Cloudflare 跑法改設 `wrangler.jsonc` 的 vars `OWNER_NAME`）。網頁留言、改票一律記成這個名字；agent 用 token 留言時用自己的名字，用這個名字會被拒絕（403），所以只有網頁回覆待驗收的票會把票交回 Todo。
 
 初始化會在終端機詢問擁有者名稱與密碼（12–256 字元，輸入不回顯）；沒有公開註冊頁。開啟 **http://127.0.0.1:3000** 或 **http://localhost:3000**，登入後就能開票、拖拉與留言（本機 loopback 模式允許同連接埠的 `127.0.0.1`、`localhost`、`[::1]`，其餘 Host 仍會被拒絕）。
 

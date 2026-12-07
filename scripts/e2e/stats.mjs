@@ -10,6 +10,7 @@
 
 /* global document -- page.evaluate 裡的程式在瀏覽器跑 */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,8 @@ mkdirSync(outDir, { recursive: true });
 mkdirSync(persist, { recursive: true });
 const PORT = Number(process.env.E2E_PORT ?? 8802);
 const BASE = `http://localhost:${String(PORT)}`;
+// agent 的寫入（comment author、變更紀錄 actor 不是 owner）走 /api＋這把 token；/app-api 一律記成 owner（NX-233）。
+const AGENT_TOKEN = randomBytes(32).toString('hex');
 
 const results = [];
 function step(name, ok, detail = {}) {
@@ -39,7 +42,7 @@ if (migrate.status !== 0) {
   throw new Error('本機 D1 migration 失敗');
 }
 
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false'], {
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false', '--var', `API_TOKEN:${AGENT_TOKEN}`], {
   cwd: repo,
   env: { ...process.env, CI: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -69,6 +72,17 @@ async function api(method, path, body) {
   });
   const json = await res.json();
   if (!res.ok) throw new Error(`${method} ${path} → ${String(res.status)} ${JSON.stringify(json)}`);
+  return json;
+}
+
+async function agentApi(method, path, body) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AGENT_TOKEN}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`${method} /api${path} → ${String(res.status)} ${JSON.stringify(json)}`);
   return json;
 }
 
@@ -157,9 +171,9 @@ async function seed() {
 
   // 留言（人機協作與 24 小時活動）
   await api('POST', `/issues/${iToday.identifier}/comments`, { author: '你', body: '規格確認', created_at: isoDaysAgo(1, 10).iso });
-  await api('POST', `/issues/${iToday.identifier}/comments`, { author: 'nextline agent', body: '已實作完成', created_at: isoDaysAgo(1, 14).iso });
-  await api('POST', `/issues/${iReview.identifier}/comments`, { author: 'my-agent', body: '凌晨巡票檢查', created_at: isoDaysAgo(1, 1).iso });
-  await api('POST', `/issues/${iReview.identifier}/comments`, { author: 'my-agent', body: '補充驗證證據', created_at: isoDaysAgo(1, 2).iso });
+  await agentApi('POST', `/issues/${iToday.identifier}/comments`, { author: 'nextline agent', body: '已實作完成', created_at: isoDaysAgo(1, 14).iso });
+  await agentApi('POST', `/issues/${iReview.identifier}/comments`, { author: 'my-agent', body: '凌晨巡票檢查', created_at: isoDaysAgo(1, 1).iso });
+  await agentApi('POST', `/issues/${iReview.identifier}/comments`, { author: 'my-agent', body: '補充驗證證據', created_at: isoDaysAgo(1, 2).iso });
 
   return { yestDay: d1a.day, iYest1 };
 }

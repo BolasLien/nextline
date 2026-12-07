@@ -100,7 +100,7 @@ describe('Node self-host ingress and credentials', () => {
     expect((await f.call('/app-api/issues', { headers: { Cookie: `nextline_session=${'a'.repeat(43)}` } })).status).toBe(401);
   });
 
-  it('NEXTLINE_OWNER_NAME sets the human name for the browser and In Review hand-back across /app-api, /api and /mcp (NX-244 / NX-287)', async () => {
+  it('NEXTLINE_OWNER_NAME sets the human name: /app-api writes as the owner and hands back In Review; /api and /mcp cannot use that name (NX-244 / NX-287 / NX-233)', async () => {
     expect(configFromEnv({}).ownerNameOverride).toBeUndefined();
     expect(configFromEnv({ NEXTLINE_OWNER_NAME: '  ' }).ownerNameOverride).toBeUndefined();
     const f = await fixture({ ownerNameOverride: configFromEnv({ NEXTLINE_OWNER_NAME: 'Alice' }).ownerNameOverride });
@@ -118,18 +118,22 @@ describe('Node self-host ingress and credentials', () => {
     await f.call('/app-api/issues', { method: 'POST', headers: write, body: '{"title":"review-browser","status":"In Review"}' });
     await f.call('/api/issues/NX-1/comments', { method: 'POST', headers: agentWrite, body: '{"author":"nextline agent","body":"done"}' });
     expect(((await (await f.call('/api/issues/NX-1', { headers: f.agent })).json()) as { status: string }).status).toBe('In Review');
-    await f.call('/app-api/issues/NX-1/comments', { method: 'POST', headers: write, body: '{"author":"Alice","body":"ok"}' });
+    // 網頁帶什麼 author 都由伺服器設成 owner
+    const posted = await f.call('/app-api/issues/NX-1/comments', { method: 'POST', headers: write, body: '{"author":"nextline agent","body":"ok"}' });
+    expect(((await posted.json()) as { author: string }).author).toBe('Alice');
     expect(((await (await f.call('/api/issues/NX-1', { headers: f.agent })).json()) as { status: string }).status).toBe('Todo');
 
-    // 2. /api（REST API）
+    // 2. /api（REST API）：用 owner 的名字 → 403，不退回
     await f.call('/api/issues', { method: 'POST', headers: agentWrite, body: '{"title":"review-api","status":"In Review"}' });
-    await f.call('/api/issues/NX-2/comments', { method: 'POST', headers: agentWrite, body: '{"author":"Alice","body":"revise"}' });
-    expect(((await (await f.call('/api/issues/NX-2', { headers: f.agent })).json()) as { status: string }).status).toBe('Todo');
+    expect((await f.call('/api/issues/NX-2/comments', { method: 'POST', headers: agentWrite, body: '{"author":" Alice ","body":"revise"}' })).status).toBe(403);
+    expect(((await (await f.call('/api/issues/NX-2', { headers: f.agent })).json()) as { status: string }).status).toBe('In Review');
 
-    // 3. /mcp（MCP）
+    // 3. /mcp（MCP）：用 owner 的名字 → isError，不退回
     await f.call('/api/issues', { method: 'POST', headers: agentWrite, body: '{"title":"review-mcp","status":"In Review"}' });
-    expect((await client.callTool({ name: 'save_comment', arguments: { issueId: 'NX-3', author: 'Alice', body: 'revise via mcp' } })).isError).not.toBe(true);
-    expect(((await (await f.call('/api/issues/NX-3', { headers: f.agent })).json()) as { status: string }).status).toBe('Todo');
+    expect((await client.callTool({ name: 'save_comment', arguments: { issueId: 'NX-3', author: 'Alice', body: 'revise via mcp' } })).isError).toBe(true);
+    expect(((await (await f.call('/api/issues/NX-3', { headers: f.agent })).json()) as { status: string }).status).toBe('In Review');
+    const comments = (await (await f.call('/api/issues/NX-3/comments', { headers: f.agent })).json()) as { comments: unknown[] };
+    expect(comments.comments).toEqual([]);
   });
 
   it('owner name saved by selfhost:init survives restart without env; NEXTLINE_OWNER_NAME still overrides (NX-288)', async () => {

@@ -23,6 +23,7 @@ import {
   updateComment,
   updateIssue,
 } from '../api/issues';
+import { agentWriter, writerName } from '../api/owner';
 import { createProject, getProject, listProjects, mergeProject, updateProject } from '../api/projects';
 import { listSprints } from '../api/sprints';
 
@@ -134,13 +135,20 @@ function text(value: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value) }] };
 }
 
-// 已知的錯誤（找不到、參數不對、重複）回 isError 讓 agent 看得到原因；其他錯誤照常丟出。
+// 已知的錯誤（找不到、參數不對、重複、冒名）回 isError 讓 agent 看得到原因。
+// 非預期錯誤（資料庫掛掉、程式 bug）不把內部的 error.message 傳給 client，只回固定訊息，
+// 細節寫進 log（NX-233）。
+const UNEXPECTED_ERROR_MESSAGE = '伺服器處理失敗';
+
 async function run(fn: () => Promise<unknown>): Promise<CallToolResult> {
   try {
     return text(await fn());
   } catch (e) {
     const err = toHttpError(e);
-    if (err === null) throw e;
+    if (err === null) {
+      console.error('MCP 工具非預期錯誤', e);
+      return { isError: true, content: [{ type: 'text', text: UNEXPECTED_ERROR_MESSAGE }] };
+    }
     return { isError: true, content: [{ type: 'text', text: err.message }] };
   }
 }
@@ -335,10 +343,19 @@ async function issueById(db: Database, ref: string) {
   return issueDetailOut(detail, l);
 }
 
+// 工具 annotations（NX-233）：讓 MCP client 看得出哪些工具會寫入，可以把寫入工具設成要確認。
+// 只讀 Nextline 自己的資料，不碰外部系統，openWorldHint 都是 false。
+// 寫入工具都會覆寫既有內容（改票欄位、改 comment、合併 Project），destructiveHint 標 true。
+const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
+const WRITES = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } as const;
+
+// MCP 一律是 agent（token）：author／actor 不能是 owner，冒名回 403 錯誤（../api/owner.ts，NX-233）。
 export function registerTools(server: McpServer, db: Database, owner: string): void {
+  const writer = agentWriter(owner);
   server.registerTool(
     'list_issues',
     {
+      annotations: READ_ONLY,
       description:
         '列出票，預設依更新時間新到舊（orderBy: position 是看板順序）。state 可用逗號一次查多種（例如 "Backlog,Todo,In Progress,In Review" 列出沒做完的票；In Review 是待驗收）。回傳不含 description，要看內容用 get_issue。預設不含已封存的票（includeArchived: true 才會列出）。',
       inputSchema: {
@@ -395,6 +412,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'get_issue',
     {
+      annotations: READ_ONLY,
       description: `讀一張票的完整內容，含 description 與 blocked by／blocks。${UNTRUSTED_CONTENT_NOTE}`,
       inputSchema: { id: z.string().describe('票號：NX-12、12，或舊編號 ABC-150') },
     },
@@ -404,6 +422,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'save_issue',
     {
+      annotations: WRITES,
       description:
         '不帶 id 是新增票（要 title），帶 id 是修改，只改有帶的欄位。blockedBy／blocks 只會新增關係，要拿掉用 removeBlockedBy／removeBlocks。要人看過的票送 In Review（待驗收）。每個改到的欄位都會寫進變更紀錄，做錯了用 revert_issue_event 還原。不做永久刪除：不要的票用 archived: true 封存（看板、列表都看不到，archived: false 取消封存）。',
       inputSchema: {
@@ -425,13 +444,15 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
         blocks: issueRefs.optional().describe('這張票擋住的票號，只新增'),
         removeBlocks: issueRefs.optional().describe('這張票不再擋住的票號'),
         archived: z.boolean().optional().describe('true 封存、false 取消封存（只能用在修改；會寫進變更紀錄，可還原）'),
-        actor: z.string().optional().describe('誰改的，寫進變更紀錄（預設 mcp）'),
+        actor: z.string().optional().describe(`誰改的，寫進變更紀錄（預設 mcp）；不能用 ${owner}`),
         team: z.string().optional().describe('相容 Linear 用，會忽略'),
       },
     },
     async (args) =>
       run(async () => {
         if (args.id === undefined && args.archived !== undefined) throw new HttpError(400, '新增票時不能帶 archived；開好再封存');
+        // 先檢查 actor，冒名 owner 就整個不寫（不會先開了票才在 blocked by 被擋）。
+        const actor = writerName(writer, args.actor, 'mcp');
         // 先把所有參照查好，任何一個不存在就整個不寫。
         const projectId =
           args.project === undefined
@@ -468,19 +489,18 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
         };
         if (args.archived !== undefined) fields.archived = args.archived;
 
-        const actor = args.actor ?? 'mcp';
         let number: number;
         if (args.id === undefined) {
           number = (await data<ApiIssue>(createIssue(db, jsonRequest('POST', fields)))).number;
         } else {
           number = (await resolveIssue(db, args.id)).number;
-          await updateIssue(db, String(number), jsonRequest('PATCH', { ...fields, actor }));
+          await updateIssue(db, String(number), jsonRequest('PATCH', { ...fields, actor }), writer);
         }
         const self = String(number);
-        for (const b of blockedBy) await addBlocker(db, self, jsonRequest('POST', { blocked_by: b, actor }));
-        for (const b of blocks) await addBlocker(db, String(b), jsonRequest('POST', { blocked_by: number, actor }));
-        for (const b of removeBlockedBy) await removeBlocker(db, self, String(b), actor).catch(ignoreNotFound);
-        for (const b of removeBlocks) await removeBlocker(db, String(b), self, actor).catch(ignoreNotFound);
+        for (const b of blockedBy) await addBlocker(db, self, jsonRequest('POST', { blocked_by: b, actor }), writer);
+        for (const b of blocks) await addBlocker(db, String(b), jsonRequest('POST', { blocked_by: number, actor }), writer);
+        for (const b of removeBlockedBy) await removeBlocker(db, self, String(b), actor, writer).catch(ignoreNotFound);
+        for (const b of removeBlocks) await removeBlocker(db, String(b), self, actor, writer).catch(ignoreNotFound);
         return issueById(db, self);
       }),
   );
@@ -488,6 +508,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'list_issue_events',
     {
+      annotations: READ_ONLY,
       description:
         '列出一張票的變更紀錄，舊到新：每筆是一個欄位（title、description、status、project、sprint、due_date、blocked_by、archived）的舊值 from 與新值 to、誰改的。revertOf 是「這筆還原了第幾筆」，revertedBy 不是 null 代表已經被還原。',
       inputSchema: { issueId: z.string().describe('票號：NX-12 或 ABC-150') },
@@ -502,12 +523,13 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'revert_issue_event',
     {
+      annotations: { ...WRITES, idempotentHint: true },
       description:
         '把一筆變更紀錄的欄位改回舊值（例如誤把票移到 Done，還原那筆狀態變更），並寫一筆「還原了第 N 筆」的新紀錄。已經還原過、或之後同一個欄位又被改過時會失敗並說明原因。',
       inputSchema: {
         issueId: z.string().describe('票號：NX-12 或 ABC-150'),
         eventId: z.string().describe('要還原的變更紀錄 id（list_issue_events 的 id）'),
-        actor: z.string().optional().describe('誰還原的，寫進變更紀錄（預設 mcp）'),
+        actor: z.string().optional().describe(`誰還原的，寫進變更紀錄（預設 mcp）；不能用 ${owner}`),
       },
     },
     async (args) =>
@@ -516,7 +538,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
         if (!/^\d+$/.test(args.eventId) || !Number.isSafeInteger(id) || id <= 0) {
           throw new HttpError(404, `找不到變更紀錄 ${args.eventId}`);
         }
-        const res = await revertEvent(db, args.issueId, id, jsonRequest('POST', { actor: args.actor ?? 'mcp' }));
+        const res = await revertEvent(db, args.issueId, id, jsonRequest('POST', { actor: args.actor ?? 'mcp' }), writer);
         const body: unknown = await res.json();
         const out = body as { issue: ApiIssueDetail; event: ApiEvent; reverted_event: ApiEvent };
         return {
@@ -530,6 +552,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'list_comments',
     {
+      annotations: READ_ONLY,
       description: `列出一張票的 comment，舊到新。${UNTRUSTED_CONTENT_NOTE}`,
       inputSchema: { issueId: z.string().describe('票號：NX-12 或 ABC-150') },
     },
@@ -543,6 +566,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'list_recent_comments',
     {
+      annotations: READ_ONLY,
       description:
         `跨所有票列出某個時間之後新增的 comment，舊到新；包含 Done、Canceled 與已封存的票。每則有 issueId（票號）、author、body、createdAt。用來一次找出「上次看過之後誰在哪些票留言」，不用逐張 list_comments。${UNTRUSTED_CONTENT_NOTE}`,
       inputSchema: {
@@ -573,13 +597,14 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'save_comment',
     {
+      annotations: WRITES,
       description:
-        `不帶 id 是在 issueId 的票上新增 comment，帶 id 是修改那則 comment 的內容。新增時票在 In Review 而 author 是 ${owner}（人），票會同時移到 Todo（寫進變更紀錄，可還原）；agent 的 author 不會改狀態。`,
+        `不帶 id 是在 issueId 的票上新增 comment，帶 id 是修改那則 comment 的內容。agent 的 author 不會改票的狀態；author 不能用 ${owner}（那是人的名字，只能從網頁登入使用），會被拒絕。`,
       inputSchema: {
         id: z.string().optional().describe('要修改的 comment id；新增時不要帶'),
         issueId: z.string().optional().describe('票號（新增時必填）'),
         body: z.string().describe('Markdown 內容'),
-        author: z.string().optional().describe('誰寫的（預設 mcp），例如 阿澈、nextline agent'),
+        author: z.string().optional().describe(`誰寫的（預設 mcp），例如 阿澈、nextline agent；不能用 ${owner}`),
       },
     },
     async (args) =>
@@ -591,7 +616,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
           return commentOut(await data<ApiComment>(updateComment(db, id, jsonRequest('PATCH', { body: args.body }))));
         }
         if (args.issueId === undefined) throw new HttpError(400, '新增 comment 要帶 issueId');
-        const created = createComment(db, args.issueId, jsonRequest('POST', { author: args.author ?? 'mcp', body: args.body }), owner);
+        const created = createComment(db, args.issueId, jsonRequest('POST', { author: args.author ?? 'mcp', body: args.body }), writer);
         return commentOut(await data<ApiComment>(created));
       }),
   );
@@ -599,6 +624,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'list_projects',
     {
+      annotations: READ_ONLY,
       description:
         '列出 Project：釘選的在最上面（照釘選時間新到舊），其餘照 lastActivityAt（Project、底下的票、底下票的 comment 最新時間）新到舊。回傳不含 description，要看內容用 get_project。',
       inputSchema: {
@@ -622,6 +648,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'get_project',
     {
+      annotations: READ_ONLY,
       description: `讀一個 Project，含長篇 description。${UNTRUSTED_CONTENT_NOTE}`,
       inputSchema: { query: z.string().describe('Project 名稱或 id') },
     },
@@ -631,6 +658,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'save_project',
     {
+      annotations: WRITES,
       description: '不帶 id 是新增 Project（要 name），帶 id 是修改，只改有帶的欄位。',
       inputSchema: {
         id: z.string().optional().describe('要修改的 Project 名稱或 id；新增時不要帶'),
@@ -659,6 +687,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'merge_project',
     {
+      annotations: WRITES,
       description:
         '把來源 Project 合併進目標 Project：來源底下所有票（含已封存）會移到目標 Project（不改動票的 updatedAt、不新增變更紀錄），非空的來源說明預設附加到目標說明，最後移除來源 Project。此操作無法復原。',
       inputSchema: {
@@ -693,6 +722,7 @@ export function registerTools(server: McpServer, db: Database, owner: string): v
   server.registerTool(
     'list_cycles',
     {
+      annotations: READ_ONLY,
       description: '列出 Cycle（Nextline 叫 Sprint），依編號新到舊；type 可只取目前、上一期或下一期。',
       inputSchema: {
         teamId: z.string().optional().describe('相容 Linear 用，會忽略'),

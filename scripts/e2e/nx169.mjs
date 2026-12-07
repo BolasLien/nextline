@@ -11,6 +11,7 @@
 
 /* global document, getComputedStyle -- page.evaluate 裡的程式在瀏覽器跑 */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +23,8 @@ mkdirSync(outDir, { recursive: true });
 mkdirSync(persist, { recursive: true });
 const PORT = Number(process.env.E2E_PORT ?? 8799);
 const BASE = `http://localhost:${String(PORT)}`;
+// agent 的寫入（comment author、變更紀錄 actor 不是 owner）走 /api＋這把 token；/app-api 一律記成 owner（NX-233）。
+const AGENT_TOKEN = randomBytes(32).toString('hex');
 const LABEL = process.env.E2E_LABEL === 'before' ? 'before' : 'after';
 // E2E_LABEL=v2：深色改暗灰（第二輪），檔名加 -v2，照樣跑方向 A 的檢查
 const prefix = LABEL === 'before' ? 'before-' : '';
@@ -46,7 +49,7 @@ if (migrate.status !== 0) {
   throw new Error('本機 D1 migration 失敗');
 }
 
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false'], {
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist, '--show-interactive-dev-session=false', '--var', `API_TOKEN:${AGENT_TOKEN}`], {
   cwd: repo,
   env: { ...process.env, CI: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -80,6 +83,17 @@ async function api(method, path, body) {
   return json;
 }
 
+async function agentApi(method, path, body) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AGENT_TOKEN}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`${method} /api${path} → ${String(res.status)} ${JSON.stringify(json)}`);
+  return json;
+}
+
 const H = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 
 // 改版前後用同一份資料：三個 Project、每個狀態都有票、待驗收有下一步、詳細頁有描述與 comment。
@@ -93,12 +107,12 @@ async function seed() {
   await mk('看板欄位寬度在 1024 寬太擠', 'Todo', p1);
   await mk('換掉過期的瀏覽器書籤', 'Todo', p2);
   const prog = await mk('側欄 Project 排序', 'In Progress', p1);
-  await api('POST', `/issues/${prog.identifier}/comments`, { author: 'nextline agent', body: '改好排序，正在跑 e2e。\n\n下一步：nextline agent 跑完 e2e 後回報' });
+  await agentApi('POST', `/issues/${prog.identifier}/comments`, { author: 'nextline agent', body: '改好排序，正在跑 e2e。\n\n下一步：nextline agent 跑完 e2e 後回報' });
   const review = await mk('品牌識別改成方向 A「定線 Steady」', 'In Review', p1, {
     description: '## 目標\nBolas 長時間看 Nextline 時，眼睛不吃力。\n\n## 範圍\n- 色彩：主色墨藍、agent 青綠、冷灰中性色\n- 字體：Inter、JetBrains Mono\n- 圖示：線寬 1.5、轉角 2\n\n`docs/design/system/tokens.ts` 是正本。',
   });
   await api('POST', `/issues/${review.identifier}/comments`, { author: '你', body: 'B 版顏色看久了眼睛吃力，改 A。' });
-  await api('POST', `/issues/${review.identifier}/comments`, { author: 'nextline agent', body: '色票、字體、圖示、logo 都換好，截圖在 `.scratch/screenshots/nx169/`。\n\n下一步：阿澈驗收' });
+  await agentApi('POST', `/issues/${review.identifier}/comments`, { author: 'nextline agent', body: '色票、字體、圖示、logo 都換好，截圖在 `.scratch/screenshots/nx169/`。\n\n下一步：阿澈驗收' });
   await mk('錄音轉逐字稿的可疑詞清單', 'In Review', p3);
   await mk('拿掉 Project 狀態', 'Done', p1);
   await mk('封存舊票', 'Canceled', p2);
