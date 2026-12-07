@@ -51,7 +51,7 @@ export function SettingsPage() {
               <CopyButton text={c.claudeCommand} label="複製指令" />
             </div>
             <div className="settings-cmd">
-              <p>API token 跟網頁登入分開，不會顯示在網頁上。在終端機執行下面的指令取得 token 並註冊 MCP。</p>
+              <p>API token 跟網頁登入分開，不會顯示在網頁上。在終端機執行下面的指令產生 token 並註冊 MCP。</p>
               <div className="settings-notice" role="note">
                 <strong>執行前先注意兩件事：</strong>
                 <ul>
@@ -61,7 +61,7 @@ export function SettingsPage() {
                     </li>
                   ) : (
                     <li>
-                      第一行會等你貼上部署時用 <code>wrangler secret put API_TOKEN</code> 設的 token（輸入時不顯示）；所有 agent 共用這一把，換 token 要重新 <code>wrangler secret put</code>。
+                      在 <strong>Nextline 原始碼目錄</strong>執行，要先 <code>npx wrangler login</code>；token 只顯示這一次，每個 agent 各建一把（例如 <code>codex</code>）。
                     </li>
                   )}
                   <li>

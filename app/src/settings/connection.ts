@@ -1,5 +1,5 @@
 // 「連線與設定」頁（NX-286）要顯示的連線資訊：MCP／REST API 網址都是目前這個網站的網址，
-// 取得 token 的指令看部署方式（Node 自架 `selfhost:token`；Cloudflare 是自己用 `wrangler secret put API_TOKEN` 設的那把，終端機貼上、不回顯，docs/auth.md）。
+// 取得 token 的指令看部署方式（Node 自架 `selfhost:token`；Cloudflare 每個 agent 各一把 `agent-token.mjs`，docs/auth.md）。
 // 這裡只組字串，不碰 token：token 原值只會出現在使用者自己的終端機。
 export type Runtime = 'node' | 'cloudflare';
 
@@ -18,7 +18,7 @@ export function connection(origin: string, runtime: Runtime): Connection {
   const tokenLine =
     runtime === 'node'
       ? 'export NEXTLINE_API_TOKEN="$(npm run --silent selfhost:token)"'
-      : 'read -rs NEXTLINE_API_TOKEN && export NEXTLINE_API_TOKEN  # 貼上 wrangler secret put API_TOKEN 設的 token';
+      : 'export NEXTLINE_API_TOKEN="$(node scripts/ops/agent-token.mjs create claude-code --remote)"';
   // 單引號讓 ${NEXTLINE_API_TOKEN} 原樣存進 Claude Code 設定，連線時才展開（docs/mcp.md）
   const claudeCommand = [
     tokenLine,

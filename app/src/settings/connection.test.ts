@@ -8,12 +8,10 @@ describe('connection（連線與設定頁的網址與指令，NX-286）', () => 
     expect(c.apiUrl).toBe('http://localhost:3000/api');
   });
 
-  it('Node 自架用 selfhost:token，Cloudflare 在終端機貼上 API_TOKEN secret（不回顯）', () => {
+  it('Node 自架用 selfhost:token，Cloudflare 用每個 agent 各一把的 agent-token', () => {
     expect(connection('http://127.0.0.1:3000', 'node').tokenLine).toContain('npm run --silent selfhost:token');
     const cf = connection('https://nextline.example.workers.dev', 'cloudflare');
-    expect(cf.tokenLine).toContain('read -rs NEXTLINE_API_TOKEN');
-    expect(cf.tokenLine).toContain('wrangler secret put API_TOKEN');
-    expect(cf.tokenLine).not.toContain('agent-token');
+    expect(cf.tokenLine).toContain('agent-token.mjs create claude-code --remote');
     expect(cf.claudeCommand).toContain('nextline https://nextline.example.workers.dev/mcp');
   });
 
