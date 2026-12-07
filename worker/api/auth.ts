@@ -1,4 +1,5 @@
 import type { Database } from '../core/database';
+import { errorResponse, json } from './http';
 
 // /api/*、/mcp 的 token 驗證（docs/auth.md）：Authorization: Bearer <token>。
 // 1. 先查 agent_tokens（NX-227）：每個 agent 各自一把，DB 只存 SHA-256；撤銷（revoked_at）或過期（expires_at）就拒絕。
@@ -9,6 +10,26 @@ export interface TokenEnv {
   DB: Database;
   API_TOKEN?: string;
   API_TOKEN_SHA256?: string;
+}
+
+export interface TokenRouteEnv extends TokenEnv {
+  INVALID_TOKEN_LIMITER?: {
+    limit(options: { key: string }): Promise<{ success: boolean }>;
+  };
+}
+
+export async function authorizeToken(request: Request, env: TokenRouteEnv): Promise<Response | null> {
+  if (await hasValidToken(request, env)) return null;
+
+  if (env.INVALID_TOKEN_LIMITER) {
+    // 用 Cloudflare 提供的來源 IP，兩個入口共用額度。沒有 IP 時共用一個桶。
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const { success } = await env.INVALID_TOKEN_LIMITER.limit({ key: `nextline:${ip}` });
+    if (!success) return errorResponse(429, '驗證失敗次數過多，請稍後再試。');
+  }
+  return json({ error: '需要有效的 token（Authorization: Bearer <token>）' }, 401, {
+    'WWW-Authenticate': 'Bearer',
+  });
 }
 
 // last_used_at 最多每分鐘寫一次，不讓每個請求都多一次 D1 寫入。

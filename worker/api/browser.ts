@@ -24,7 +24,7 @@ export interface BrowserApiEnv extends AccessEnv, OwnerEnv {
 export async function handleBrowserApi(request: Request, env: BrowserApiEnv, url: URL): Promise<Response> {
   const access = await checkAccess(request, env, url);
   if (!access.ok) {
-    return withNoStore(errorResponse(401, '登入過期了，重新整理頁面再登入一次。', { reason: access.reason }));
+    return withNoStore(errorResponse(401, '登入過期了，重新整理頁面再登入一次。'));
   }
   if (!isSafeMethod(request.method) && !isSameOrigin(request, url)) {
     return withNoStore(errorResponse(403, '請從 Nextline 網頁送出（來源不符）'));

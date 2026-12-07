@@ -9,6 +9,7 @@ export interface Env {
   ASSETS?: Fetcher;
   // wrangler secret（本機放 .dev.vars）。沒設定時 /api 一律回 401。
   API_TOKEN?: string;
+  INVALID_TOKEN_LIMITER: RateLimit;
   // wrangler vars：Cloudflare Access 的 team domain（例如 https://<team>.cloudflareaccess.com）與 application AUD。
   // 沒設定時網頁路徑與 /app-api 一律拒絕。
   ACCESS_TEAM_DOMAIN?: string;

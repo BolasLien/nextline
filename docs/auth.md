@@ -14,6 +14,9 @@
 ## 規則
 
 - token 原值只放在使用端的環境變數（過渡期的 `API_TOKEN` 另外在 wrangler secret）；D1 只存 SHA-256；不寫進 git、規則檔或對話。本機開發用 `.dev.vars`（已被 `.gitignore` 排除）。
+- 若需要新建或輪替 Cloudflare 的過渡期 secret `API_TOKEN`，用 `openssl rand -base64 32` 產生 32 位元組的隨機值。個別 agent 的 token 照下方管理指令產生。
+- Cloudflare 的 `/api` 與 `/mcp` 共用失敗驗證額度（每個來源 IP、每個 Cloudflare 地點約 20 次／60 秒），超過回 `429`。有效 token 不計入額度。[Cloudflare Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+- `/api`／`/app-api` 讀取 JSON body 時以 1 MiB 為上限，超過回 `413`。`/app-api` 的 JWT 驗證失敗統一回 `401` 與固定的 `error` 訊息。
 - 網頁與 `/app-api` 不接受 token，`/api`、`/mcp` 不接受 Access JWT／cookie。前端不帶 token，一律打 `/app-api`。
 - `/app-api/*` 的路徑、參數、回應跟 `/api/*` 完全相同（`docs/api.md`），兩邊共用 `worker/api/` 的同一套路由（`routeApi`），只有驗證不同。後端加一個功能，人和 agent 同時拿到。
 - `/health` 以外的路徑，Worker 一律預設拒絕；新增路徑時要在這張表登記屬於哪一種。

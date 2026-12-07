@@ -38,7 +38,10 @@ beforeEach(async () => {
       return Promise.resolve(new Response(SPA_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
     },
   } as unknown as Fetcher;
-  env = { DB: createTestDb(), ASSETS: assets, API_TOKEN: TOKEN, ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+  env = {
+    DB: createTestDb(), ASSETS: assets, API_TOKEN: TOKEN, ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD,
+    INVALID_TOKEN_LIMITER: { limit: () => Promise.resolve({ success: true }) },
+  };
 });
 
 afterEach(() => {
@@ -93,10 +96,11 @@ describe('/app-api：瀏覽器帶 Access JWT', () => {
       const get = await browser('GET', '/app-api/issues', jwt === undefined ? {} : { jwt });
       expect(get.status, name).toBe(401);
       expect(get.headers.get('Content-Type'), name).toContain('application/json');
-      const body: { error: string } = await get.json();
-      expect(body.error, name).toContain('登入過期');
+      const expected = { error: '登入過期了，重新整理頁面再登入一次。' };
+      expect(await get.json(), name).toEqual(expected);
       const post = await browser('POST', '/app-api/issues', { ...(jwt === undefined ? {} : { jwt }), headers: sameOrigin, body: { title: 'x' } });
       expect(post.status, name).toBe(401);
+      expect(await post.json(), name).toEqual(expected);
     }
     const viaToken = await call('/api/issues', { headers: { Authorization: `Bearer ${TOKEN}` } });
     expect((await viaToken.json<{ issues: unknown[] }>()).issues).toHaveLength(0);
@@ -210,6 +214,47 @@ describe('/app-api：寫入防 CSRF', () => {
 });
 
 describe('agent 的 Bearer token 照舊', () => {
+  it('同來源的錯誤與缺少 token 跨 /api、/mcp 計數，超額回 429；有效 token 照常', async () => {
+    const counts = new Map<string, number>();
+    const limit = vi.fn(({ key }: { key: string }) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return Promise.resolve({ success: count <= 2 });
+    });
+    env.INVALID_TOKEN_LIMITER = { limit };
+    const headers = { 'CF-Connecting-IP': '192.0.2.1', 'X-Forwarded-For': '192.0.2.100' };
+    expect((await call('/api/issues', { headers: { ...headers, Authorization: 'Bearer wrong-1' } })).status).toBe(401);
+    expect((await call('/mcp', { headers })).status).toBe(401);
+    const blocked = await call('/api/issues', {
+      headers: { ...headers, 'X-Forwarded-For': '192.0.2.101', Authorization: 'Bearer wrong-2' },
+    });
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toEqual({ error: '驗證失敗次數過多，請稍後再試。' });
+    expect((await call('/api/issues', { headers: { ...headers, Authorization: `Bearer ${TOKEN}` } })).status).toBe(200);
+    expect(limit).toHaveBeenCalledTimes(3);
+    expect((await call('/api/issues', { headers: { 'CF-Connecting-IP': '192.0.2.2' } })).status).toBe(401);
+  });
+
+  it('JSON body 按位元組計，1 MiB 可寫入，超過時即使沒有 Content-Length 也回 413', async () => {
+    const limit = 1024 * 1024;
+    const prefix = '{"title":"天","description":"';
+    const body = prefix + 'a'.repeat(limit - new TextEncoder().encode(prefix).byteLength - 2) + '"}';
+    const headers = { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' };
+    expect((await call('/api/issues', { method: 'POST', headers, body })).status).toBe(201);
+    const tooLarge = body.replace('天', '天天');
+    for (const length of [undefined, String(limit), String(limit + 3)]) {
+      const res = await call('/api/issues', {
+        method: 'POST',
+        headers: { ...headers, ...(length === undefined ? {} : { 'Content-Length': length }) },
+        body: tooLarge,
+      });
+      expect(res.status).toBe(413);
+      expect(await res.json()).toEqual({ error: '內容不得超過 1 MiB' });
+    }
+    const list = await call('/api/issues', { headers });
+    expect((await list.json<{ issues: unknown[] }>()).issues).toHaveLength(1);
+  });
+
   it('/api 帶 token 200、不帶 401、只帶 Access JWT 也 401', async () => {
     expect((await call('/api/issues', { headers: { Authorization: `Bearer ${TOKEN}` } })).status).toBe(200);
     expect((await call('/api/issues')).status).toBe(401);

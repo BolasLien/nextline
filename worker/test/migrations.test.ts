@@ -55,7 +55,10 @@ describe('migration 0002', () => {
     sqlite.exec(MIGRATIONS[1] ?? '');
     // API 用的是最新的 schema，後面的 migration 也套上
     for (const m of MIGRATIONS.slice(2)) sqlite.exec(m);
-    const env: Env = { DB: toD1(sqlite), API_TOKEN: TOKEN };
+    const env: Env = {
+      DB: toD1(sqlite), API_TOKEN: TOKEN,
+      INVALID_TOKEN_LIMITER: { limit: () => Promise.resolve({ success: true }) },
+    };
     const call = async (method: string, path: string, body?: unknown) => {
       const init: RequestInit = { method, headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' } };
       if (body !== undefined) init.body = JSON.stringify(body);

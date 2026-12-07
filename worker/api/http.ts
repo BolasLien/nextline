@@ -20,13 +20,47 @@ export function errorResponse(status: number, message: string, extra: Record<str
 
 export type Body = Record<string, unknown>;
 
+const MAX_BODY_BYTES = 1024 * 1024;
+
+async function readBodyText(request: Request): Promise<string> {
+  if (Number(request.headers.get('Content-Length')) > MAX_BODY_BYTES) {
+    throw new HttpError(413, '內容不得超過 1 MiB');
+  }
+  if (!request.body) return '';
+
+  // Fetch 的 Request body 由位元組組成。Workers 的型別把元素預設為 any。
+  const reader = (request.body as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  const chunks: string[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        void reader.cancel().catch(() => {});
+        throw new HttpError(413, '內容不得超過 1 MiB');
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join('');
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 // allowed 是這個路徑認得的欄位。帶了其他欄位回 400（NX-248）：靜靜忽略的話，
 // 照 MCP 習慣寫 {"state":"In Progress"} 會拿到 200，但什麼都沒改。
-export async function readBody(request: Request, allowed: readonly string[]): Promise<Body> {
+export async function readBody(request: Request, allowed: readonly string[], { allowEmpty = false } = {}): Promise<Body> {
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
+    const text = await readBodyText(request);
+    if (allowEmpty && text.trim() === '') return {};
+    body = JSON.parse(text);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
     throw new HttpError(400, '內容必須是 JSON');
   }
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {

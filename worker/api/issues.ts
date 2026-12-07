@@ -609,7 +609,8 @@ async function currentValue(db: Database, issue: IssueRow, ev: EventRow): Promis
 // 把第 id 筆變更的欄位改回舊值，寫一筆 revert_of_event_id = id 的新紀錄，並把第 id 筆標成已還原。
 // 409：已經還原過；之後同一個欄位又被改過（還原掉的、以及「還原」本身不算）；或欄位現在的值已經不是那筆改完的值。
 export async function revertEvent(db: Database, ref: string, eventId: number, request: Request): Promise<Response> {
-  const body = await readOptionalBody(request, ['actor']);
+  // 還原的內容可以不帶（沒有 body 或空字串）。
+  const body = await readBody(request, ['actor'], { allowEmpty: true });
   const actor = actorOf(body);
   const issue = await resolveIssue(db, ref);
   const ev = await getEventRow(db, eventId);
@@ -669,13 +670,6 @@ export async function revertEvent(db: Database, ref: string, eventId: number, re
     event: created,
     reverted_event: reverted,
   });
-}
-
-// 還原的內容可以不帶（沒有 body 或空字串）。
-async function readOptionalBody(request: Request, allowed: readonly string[]): Promise<Body> {
-  const text = await request.clone().text();
-  if (text.trim() === '') return {};
-  return readBody(request, allowed);
 }
 
 // ---- blocked by ----

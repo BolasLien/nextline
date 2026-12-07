@@ -1,6 +1,6 @@
 import type { Database } from '../core/database';
 // /api/* 路由。路徑與參數清單見 docs/api.md；驗證方式見 docs/auth.md。
-import { hasValidToken } from './auth';
+import { authorizeToken, type TokenRouteEnv } from './auth';
 import { errorResponse, parseId, toHttpError } from './http';
 import {
   addBlocker,
@@ -23,10 +23,7 @@ import { createProject, getProject, listProjects, mergeProject, updateProject } 
 import { createSprint, getSprint, listSprints, updateSprint } from './sprints';
 import { getStats } from './stats';
 
-export interface ApiEnv {
-  DB: Database;
-  API_TOKEN?: string;
-  API_TOKEN_SHA256?: string;
+export interface ApiEnv extends TokenRouteEnv {
   // 「人」的名字（./owner.ts，NX-244）
   OWNER_NAME?: string;
 }
@@ -35,12 +32,8 @@ type Handler = () => Promise<Response>;
 type Routes = Partial<Record<string, Handler>>;
 
 export async function handleApi(request: Request, env: ApiEnv, url: URL): Promise<Response> {
-  if (!(await hasValidToken(request, env))) {
-    return new Response(JSON.stringify({ error: '需要有效的 token（Authorization: Bearer <token>）' }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer' },
-    });
-  }
+  const rejection = await authorizeToken(request, env);
+  if (rejection) return rejection;
   return routeApi(request, env.DB, url, ownerName(env));
 }
 

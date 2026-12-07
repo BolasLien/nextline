@@ -35,7 +35,10 @@ const assets = {
 
 let certFetches = 0;
 beforeEach(() => {
-  env = { DB: createTestDb(), ASSETS: assets, API_TOKEN: TOKEN, ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+  env = {
+    DB: createTestDb(), ASSETS: assets, API_TOKEN: TOKEN, ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD,
+    INVALID_TOKEN_LIMITER: { limit: () => Promise.resolve({ success: true }) },
+  };
   resetAccessCache();
   certFetches = 0;
   vi.stubGlobal(
@@ -123,12 +126,12 @@ describe('Access 檢查（網頁路徑）', () => {
     const token = await jwt();
     env = { ...env, ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '' };
     expect((await get('/', token)).status).toBe(403);
-    env = { DB: env.DB, ASSETS: assets, API_TOKEN: TOKEN };
+    env = { DB: env.DB, ASSETS: assets, API_TOKEN: TOKEN, INVALID_TOKEN_LIMITER: env.INVALID_TOKEN_LIMITER };
     expect((await get('/', token)).status).toBe(403);
   });
 
   it('DEV_SKIP_ACCESS 只對 localhost 有效，正式網址照樣 403', async () => {
-    env = { DB: env.DB, ASSETS: assets, API_TOKEN: TOKEN, DEV_SKIP_ACCESS: '1' };
+    env = { DB: env.DB, ASSETS: assets, API_TOKEN: TOKEN, INVALID_TOKEN_LIMITER: env.INVALID_TOKEN_LIMITER, DEV_SKIP_ACCESS: '1' };
     expect((await fetchWorker('/', {}, 'http://localhost:8787')).status).toBe(200);
     expect((await fetchWorker('/', {}, 'http://127.0.0.1:8787')).status).toBe(200);
     expect((await fetchWorker('/', {}, SITE)).status).toBe(403);
@@ -139,12 +142,12 @@ describe('Access 檢查（網頁路徑）', () => {
 
 describe('/api、/mcp、/health 不受影響', () => {
   it('Access 沒設定時 /health 照常 200', async () => {
-    env = { DB: env.DB, API_TOKEN: TOKEN };
+    env = { DB: env.DB, API_TOKEN: TOKEN, INVALID_TOKEN_LIMITER: env.INVALID_TOKEN_LIMITER };
     expect((await fetchWorker('/health')).status).toBe(200);
   });
 
   it('/api 照舊只看 token：沒 token 回 401，帶 Access JWT 也不行；帶 token 就能用', async () => {
-    env = { DB: env.DB, API_TOKEN: TOKEN };
+    env = { DB: env.DB, API_TOKEN: TOKEN, INVALID_TOKEN_LIMITER: env.INVALID_TOKEN_LIMITER };
     expect((await fetchWorker('/api/issues')).status).toBe(401);
     expect((await fetchWorker('/api/issues', { headers: { 'Cf-Access-Jwt-Assertion': await jwt() } })).status).toBe(401);
     const ok = await fetchWorker('/api/issues', { headers: { Authorization: `Bearer ${TOKEN}` } });
@@ -152,7 +155,7 @@ describe('/api、/mcp、/health 不受影響', () => {
   });
 
   it('/mcp 照舊只看 token：沒 token 回 401；帶 token 能 initialize', async () => {
-    env = { DB: env.DB, API_TOKEN: TOKEN };
+    env = { DB: env.DB, API_TOKEN: TOKEN, INVALID_TOKEN_LIMITER: env.INVALID_TOKEN_LIMITER };
     const body = JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
