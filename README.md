@@ -10,7 +10,11 @@
 
 [完整文件與官網](https://bolaslien.github.io/nextline/) · [MCP 文件](docs/mcp.md) · [REST API](docs/api.md) · [自架維運指南](docs/self-host.md)
 
-![Nextline 看板：Todo、In Progress、待驗收、Done 四欄，卡片上顯示 agent 回報的下一步](docs/images/board.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.jpg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/board-light.jpg">
+  <img alt="Nextline 看板：Todo、In Progress、待驗收、Done 四欄，卡片上顯示 agent 回報的下一步" src="docs/images/board-light.jpg">
+</picture>
 
 ## 核心特色
 
